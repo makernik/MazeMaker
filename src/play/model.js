@@ -8,7 +8,7 @@ import { polarBoundaryFractions } from '../maze/polarRadii.js';
 import { solveMaze } from '../maze/solver.js';
 import { computeCorridorWidth, curvyPoint } from '../pdf/drawers/organic-geometry.js';
 import { bowScaleFor, ensureBowScales } from '../maze/corridor-clearance.js';
-import { locateGrid, locateOrganic, locatePolar, gridKey, parseGridKey } from './locate.js';
+import { locateGrid, locateOrganic, locatePolar, locateSphere, gridKey, parseGridKey } from './locate.js';
 
 /**
  * @param {object} maze
@@ -31,6 +31,18 @@ export function buildPlayModel(maze, layoutResult) {
  * @param {object} layoutResult
  */
 export function buildView(maze, layoutResult) {
+  if (maze.layout === 'sphere') {
+    return {
+      markerWidth: 4,
+      toLayout(p) {
+        return { x: p.x, y: p.y, z: p.z };
+      },
+      fromLayout(x, y) {
+        return { x, y, z: 0 };
+      },
+    };
+  }
+
   if (maze.layout === 'organic') {
     const { offsetX, offsetY, scale } = layoutResult;
     const { corridorWidth } = computeCorridorWidth(maze.graph, layoutResult.lineThickness);
@@ -93,10 +105,41 @@ export function buildView(maze, layoutResult) {
 }
 
 function buildTopology(maze, path) {
+  if (maze.layout === 'sphere') return sphereTopology(maze, path);
   if (maze.layout === 'organic') return organicTopology(maze, path);
   if (maze.layout === 'polar') return polarTopology(maze, path);
   if (maze.layout === 'squares') return squaresTopology(maze, path);
   return gridTopology(maze, path);
+}
+
+function sphereTopology(maze, path) {
+  const graph = maze.graph;
+  const neighbors = new Map();
+  for (const node of graph.nodes) {
+    const list = [];
+    const nids = graph.getNeighbors(node.id);
+    for (let i = 0; i < nids.length; i++) {
+      if (!graph.hasWall(node.id, nids[i])) list.push(String(nids[i]));
+    }
+    neighbors.set(String(node.id), list);
+  }
+  const cellRadius = maze.cellRadius || 0.2;
+  return {
+    solution: path.map((id) => String(id)),
+    neighbors,
+    sampleStep: Math.max(cellRadius * 0.25, 0.02),
+    graph,
+    maze,
+    center(key) {
+      const node = graph.getNode(Number(key));
+      return { x: node.x, y: node.y, z: node.z };
+    },
+    locate(point, currentKey) {
+      const id = locateSphere(point, maze);
+      if (id == null) return currentKey;
+      return String(id);
+    },
+  };
 }
 
 function gridTopology(maze, path) {

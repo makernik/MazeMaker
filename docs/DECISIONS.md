@@ -4,6 +4,20 @@ Architectural and design decisions for the Printable Maze Generator.
 
 ---
 
+## D-029 — Sphere mazes are play-only 3D (2026-12-28)
+
+**Context:** S1 added a geodesic Sphere maze backend. Players need to generate and solve those mazes in the browser. Sphere geometry does not map onto the US Letter print sheet.
+
+**Decision:**
+
+- Sphere is a layout in the existing style picker. Choosing it opens Play immediately.
+- Wall style is Jagged or Curved, shown only while Sphere is selected. The last level and style may remember `sphere`; wall style stays in memory for the visit.
+- Three.js loads only after Sphere is selected, so 2D modes keep the previous bundle.
+- Print and Generate Printable PDF stay hidden while Sphere is selected. 2D print is unchanged.
+- Tracing is cell-based on the globe: grab the trace tip to draw, drag elsewhere to spin, pinch to zoom. A Draw / Spin toggle is the accessible fallback.
+
+---
+
 ## D-028 — Play is the page; Print is a sheet (2026-11-28)
 
 **Context:** Print and Play were a mode toggle (D-020, D-025). The page opened on Print, and quantity lived only in that mode. The owner wants one play-first screen: a maze is ready immediately, and printing is a follow-up. v0 said the app was stateless. Remembering the last level and style is an explicit exception.

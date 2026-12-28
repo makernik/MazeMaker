@@ -4,8 +4,10 @@
  */
 
 import { clampPlayTolerance } from './tolerance.js';
-import { createTrace, consumeSegment, hintKeys, isBranch } from './trace.js';
+import { applyCell, createTrace, consumeSegment, hintKeys, isBranch } from './trace.js';
 import { buildPlayModel, buildView } from './model.js';
+import { locateSphere } from './locate.js';
+import { sampleSphereArc, unbranchedAdvance } from './sphere-controls.js';
 
 /**
  * @param {object} maze
@@ -70,6 +72,9 @@ export function clearPath(state) {
  */
 export function setTolerance(state, tolerance) {
   const nextTolerance = clampPlayTolerance(tolerance);
+  if (state.maze?.layout === 'sphere') {
+    return { ...state, tolerance: nextTolerance };
+  }
   let trace = createTrace();
   for (const stroke of state.strokes) {
     for (let i = 0; i < stroke.length; i++) {
@@ -105,4 +110,70 @@ export function currentHintKeys(state) {
     furthest,
     (key) => isBranch(key, state.topology.neighbors)
   );
+}
+
+/**
+ * Apply one sphere cell to the logical trace.
+ * @param {ReturnType<typeof createPlayState>} state
+ * @param {number|string|null} cellId
+ */
+export function applySphereCell(state, cellId) {
+  if (!state || state.trace.solved) return state;
+  const key = cellId == null ? null : String(cellId);
+  const trace = applyCell(state.trace, state.topology.solution, state.topology.neighbors, key);
+  return { ...state, trace };
+}
+
+/**
+ * Locate a unit-sphere hit and apply that cell.
+ * @param {ReturnType<typeof createPlayState>} state
+ * @param {{x:number,y:number,z:number}} point3
+ */
+export function traceSpherePoint(state, point3) {
+  if (!state || state.trace.solved || !point3) return state;
+  const cellId = locateSphere(point3, state.maze);
+  return applySphereCell(state, cellId);
+}
+
+/**
+ * Sample from the last hit to the current hit so skipped cells still apply.
+ * @param {ReturnType<typeof createPlayState>} state
+ * @param {{x:number,y:number,z:number}|null} from
+ * @param {{x:number,y:number,z:number}} to
+ */
+export function traceSphereArc(state, from, to) {
+  if (!state || !to) return state;
+  const samples = sampleSphereArc(from, to, state.topology.sampleStep);
+  let next = state;
+  for (let i = 0; i < samples.length; i++) {
+    next = traceSpherePoint(next, samples[i]);
+  }
+  return next;
+}
+
+/**
+ * Tap a cell: adjacent step, backtrack, or walk an unbranched corridor.
+ * @param {ReturnType<typeof createPlayState>} state
+ * @param {number|string} cellId
+ */
+export function tapSphereCell(state, cellId) {
+  if (!state || state.trace.solved || cellId == null) return state;
+  const target = String(cellId);
+  if (!state.trace.started) return applySphereCell(state, target);
+
+  const stack = state.trace.stack;
+  const tip = stack[stack.length - 1];
+  if (target === tip) return state;
+
+  const adjacent = state.topology.neighbors.get(tip) || [];
+  if (adjacent.includes(target) || (stack.length >= 2 && target === stack[stack.length - 2])) {
+    return applySphereCell(state, target);
+  }
+
+  const walk = unbranchedAdvance(state.topology.neighbors, stack, target);
+  let next = state;
+  for (let i = 0; i < walk.length; i++) {
+    next = applySphereCell(next, walk[i]);
+  }
+  return next;
 }

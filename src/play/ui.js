@@ -7,6 +7,7 @@ import { generateMaze } from '../maze/generator.js';
 import { generateOrganicMaze } from '../maze/organic-generator.js';
 import { generatePolarMaze } from '../maze/polarGenerator.js';
 import { generateSquaresMaze } from '../maze/rooms-generator.js';
+import { generateSphereMaze } from '../maze/sphere-generator.js';
 import { getLayoutForMaze } from '../pdf/layout.js';
 import { getDrawer, getDrawerKey } from '../pdf/drawers/index.js';
 import { createCanvasBackend } from '../pdf/drawers/draw-backend.js';
@@ -21,6 +22,8 @@ import {
   setHintVisible,
   setPlayLayout,
   setTolerance,
+  tapSphereCell,
+  traceSphereArc,
 } from './session.js';
 import { fitPlayCanvas } from './fit.js';
 import { clientToLocal, drawPlayInk, isNearPlayCanvas, pointInRect } from './view.js';
@@ -32,6 +35,10 @@ export function initPlay(options) {
   const { getFormValues, noteSeed, redrawPreview } = options;
   const layoutEl = document.querySelector('.app-layout');
   const canvas = document.getElementById('sample-preview-canvas');
+  const sphereStage = document.getElementById('sphere-stage');
+  const sphereModeToggle = document.getElementById('sphere-mode-toggle');
+  const sphereWallFieldset = document.getElementById('sphere-wall-fieldset');
+  const printOpen = document.getElementById('print-open');
   const stage = document.getElementById('play-stage');
   const surface = document.querySelector('.sample-preview');
   const narrowQuery = window.matchMedia('(max-width: 768px)');
@@ -54,6 +61,9 @@ export function initPlay(options) {
   let celebrating = false;
   let pauseTimer = 0;
   let failures = 0;
+  let sphereView = null;
+  let sphereLoad = null;
+  let sphereMode = 'auto';
 
   function toleranceFor(ageRange) {
     if (toleranceByLevel.has(ageRange)) return toleranceByLevel.get(ageRange);
@@ -75,7 +85,61 @@ export function initPlay(options) {
 
   function currentConfigKey() {
     const values = getFormValues();
-    return playConfigKey(values.ageRange, values.mazeStyle);
+    return playConfigKey(values.ageRange, values.mazeStyle, values.wallStyle);
+  }
+
+  function isSphereSelected() {
+    return getFormValues().mazeStyle === 'sphere';
+  }
+
+  function syncSphereChrome() {
+    const sphere = isSphereSelected();
+    if (sphereWallFieldset) sphereWallFieldset.hidden = !sphere;
+    if (sphereModeToggle) sphereModeToggle.hidden = !sphere || !active;
+    if (printOpen) {
+      printOpen.hidden = sphere;
+      printOpen.disabled = sphere;
+    }
+    canvas.hidden = sphere;
+    if (sphereStage) sphereStage.hidden = !sphere;
+    surface.classList.toggle('sphere-play', sphere);
+    if (sphere) {
+      const rect = stage.getBoundingClientRect();
+      const side = Math.max(240, Math.round(Math.min(rect.width || 560, narrowQuery.matches ? (rect.width || 360) : (rect.height || 640))));
+      if (narrowQuery.matches) stage.style.height = `${side}px`;
+    }
+  }
+
+  async function ensureSphereView() {
+    if (sphereView) return sphereView;
+    if (!sphereStage) throw new Error('Sphere stage is missing');
+    if (!sphereLoad) {
+      sphereLoad = import('./sphere-view.js').then(({ createSphereView }) => createSphereView(sphereStage, {
+        onTracePoint(hit, lastHit, phase) {
+          if (!active || celebrating || !state || state.maze.layout !== 'sphere') return;
+          state = phase === 'start' ? traceSphereArc(state, null, hit) : traceSphereArc(state, lastHit, hit);
+          if (sphereView) sphereView.setPlayState(state);
+          maybeSolved();
+        },
+        onTapCell(cellId) {
+          if (!active || celebrating || !state || state.maze.layout !== 'sphere') return;
+          state = tapSphereCell(state, cellId);
+          if (sphereView) sphereView.setPlayState(state);
+          maybeSolved();
+        },
+      }));
+    }
+    sphereView = await sphereLoad;
+    sphereView.setPointerMode(sphereMode);
+    return sphereView;
+  }
+
+  function disposeSphereView() {
+    if (sphereView) {
+      sphereView.dispose();
+      sphereView = null;
+    }
+    sphereLoad = null;
   }
 
   function sheetOpen() {
@@ -120,6 +184,15 @@ export function initPlay(options) {
 
   function render() {
     if (!state) return;
+    syncSphereChrome();
+    if (state.maze.layout === 'sphere') {
+      if (sphereView) {
+        sphereView.setMaze(state.maze);
+        sphereView.setPlayState(state);
+        sphereView.resize();
+      }
+      return;
+    }
     const fit = applyFit(state.maze);
     const values = getFormValues();
     const layout = layoutFor(state.maze, fit);
@@ -169,6 +242,13 @@ export function initPlay(options) {
   }
 
   function generatePlayMaze(values, seed) {
+    if (values.mazeStyle === 'sphere') {
+      return generateSphereMaze({
+        ageRange: values.ageRange,
+        seed,
+        wallStyle: values.wallStyle === 'curved' ? 'curved' : 'jagged',
+      });
+    }
     if (values.mazeStyle === 'circular') return generatePolarMaze({ ageRange: values.ageRange, seed });
     if (values.mazeStyle === 'squares') return generateSquaresMaze({ ageRange: values.ageRange, seed });
     if (values.mazeStyle === 'jagged' || values.mazeStyle === 'curvy') {
@@ -180,14 +260,16 @@ export function initPlay(options) {
     return generateMaze({ ageRange: values.ageRange, seed, algorithm: preset.algorithm });
   }
 
-  function reseed(reason) {
+  async function reseed(reason) {
     endCelebration();
     const values = getFormValues();
     syncToleranceControl();
+    syncSphereChrome();
     const plan = playSessionPlan({
       previousKey: configKey,
       ageRange: values.ageRange,
       mazeStyle: values.mazeStyle,
+      wallStyle: values.wallStyle,
       reason,
       currentSeed: state?.maze?.seed ?? 0,
       rollSeed: generateSeed,
@@ -200,6 +282,19 @@ export function initPlay(options) {
     const seed = plan.seed;
     try {
       const maze = generatePlayMaze(values, seed);
+      if (maze.layout === 'sphere') {
+        state = createPlayState(maze, {}, toleranceFor(values.ageRange));
+        configKey = plan.key;
+        failures = 0;
+        if (noteSeed) noteSeed(seed);
+        setPlayStatus('Draw from Start to Finish.');
+        const view = await ensureSphereView();
+        view.setMaze(maze);
+        view.setPlayState(state);
+        view.resize();
+        return;
+      }
+      disposeSphereView();
       const fit = applyFit(maze);
       const layout = layoutFor(maze, fit);
       state = createPlayState(maze, layout, toleranceFor(values.ageRange));
@@ -243,6 +338,7 @@ export function initPlay(options) {
 
   function onPointerDown(event) {
     if (!active || celebrating || !state || sheetOpen()) return;
+    if (state.maze.layout === 'sphere') return;
     if (isControlTarget(event.target)) return;
     if (!touchBeginsPlay(event.clientX, event.clientY)) return;
     if (event.cancelable) event.preventDefault();
@@ -256,6 +352,7 @@ export function initPlay(options) {
 
   function onPointerMove(event) {
     if (!drawing || !active || celebrating || !state) return;
+    if (state.maze.layout === 'sphere') return;
     const local = clientToLocal(canvas, event.clientX, event.clientY, state.view);
     const stroke = state.strokes[state.strokes.length - 1];
     const prev = stroke && stroke[stroke.length - 1];
@@ -284,7 +381,9 @@ export function initPlay(options) {
       blockingTouch = false;
       return;
     }
-    blockingTouch = touchBeginsPlay(t.clientX, t.clientY);
+    blockingTouch = state?.maze?.layout === 'sphere'
+      ? pointInRect(t.clientX, t.clientY, (sphereStage || surface).getBoundingClientRect())
+      : touchBeginsPlay(t.clientX, t.clientY);
     if (blockingTouch && event.cancelable) event.preventDefault();
   }
 
@@ -304,7 +403,11 @@ export function initPlay(options) {
     toleranceOutput.textContent = value.toFixed(2);
     if (!active || !state || celebrating) return;
     state = setTolerance(state, value);
-    render();
+    if (state.maze.layout === 'sphere') {
+      if (sphereView) sphereView.setPlayState(state);
+    } else {
+      render();
+    }
     maybeSolved();
   });
 
@@ -313,14 +416,16 @@ export function initPlay(options) {
     const show = !state.hintVisible;
     state = setHintVisible(state, show);
     setPlayStatus(show ? 'Hint shows the next two turns.' : 'Draw from Start to Finish.');
-    render();
+    if (sphereView && state.maze.layout === 'sphere') sphereView.setPlayState(state);
+    else render();
   });
 
   clearBtn.addEventListener('click', () => {
     if (!active || !state || celebrating) return;
     state = clearPath(state);
     setPlayStatus('Draw from Start to Finish.');
-    render();
+    if (sphereView && state.maze.layout === 'sphere') sphereView.setPlayState(state);
+    else render();
   });
 
   if (newBtn) {
@@ -344,6 +449,10 @@ export function initPlay(options) {
 
   const resizeObserver = new ResizeObserver(() => {
     if (!active || !state || celebrating) return;
+    if (state.maze.layout === 'sphere') {
+      if (sphereView) sphereView.resize();
+      return;
+    }
     render();
   });
   resizeObserver.observe(stage);
@@ -369,17 +478,33 @@ export function initPlay(options) {
     if (!active) {
       endCelebration();
       drawing = false;
+      disposeSphereView();
       canvas.width = 560;
       canvas.height = 720;
+      canvas.hidden = false;
+      if (sphereStage) sphereStage.hidden = true;
       redrawPreview();
       return;
     }
     syncToleranceControl();
+    syncSphereChrome();
     if (!state || configKey !== currentConfigKey()) reseed('open');
     else render();
   }
 
+  if (sphereModeToggle) {
+    sphereModeToggle.addEventListener('click', () => {
+      if (sphereMode === 'auto') sphereMode = 'draw';
+      else if (sphereMode === 'draw') sphereMode = 'spin';
+      else sphereMode = 'auto';
+      sphereModeToggle.textContent = sphereMode === 'auto' ? 'Auto' : sphereMode === 'draw' ? 'Draw' : 'Spin';
+      sphereModeToggle.setAttribute('aria-pressed', sphereMode === 'draw' ? 'true' : 'false');
+      if (sphereView) sphereView.setPointerMode(sphereMode);
+    });
+  }
+
   syncToleranceControl();
+  syncSphereChrome();
 
   return {
     isActive() {

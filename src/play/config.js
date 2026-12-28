@@ -8,7 +8,11 @@
  * @param {string} mazeStyle
  * @returns {string}
  */
-export function playConfigKey(ageRange, mazeStyle) {
+export function playConfigKey(ageRange, mazeStyle, wallStyle) {
+  if (mazeStyle === 'sphere') {
+    const wall = wallStyle === 'curved' ? 'curved' : 'jagged';
+    return `${ageRange}|sphere|${wall}`;
+  }
   return `${ageRange}|${mazeStyle}`;
 }
 
@@ -23,7 +27,7 @@ export function playConfigKey(ageRange, mazeStyle) {
  * @returns {{ key: string, regenerate: boolean, seed: number }}
  */
 export function playSessionPlan(request) {
-  const key = playConfigKey(request.ageRange, request.mazeStyle);
+  const key = playConfigKey(request.ageRange, request.mazeStyle, request.wallStyle);
   const regenerate =
     request.reason === 'new' ||
     request.reason === 'solved' ||
