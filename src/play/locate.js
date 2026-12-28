@@ -3,7 +3,7 @@
  * Tolerance is a fraction of the local corridor width.
  */
 
-import { DIRECTIONS } from '../maze/grid.js';
+import { DIRECTIONS, gridStep } from '../maze/grid.js';
 import { angularDistance, normalize3 } from '../maze/sphere-graph.js';
 import { curvyPoint } from '../pdf/drawers/organic-geometry.js';
 
@@ -65,9 +65,9 @@ export function locateGrid(grid, tolerance, point, currentKey, startKey) {
   for (let i = 0; i < GRID_DIRS.length; i++) {
     const dir = GRID_DIRS[i];
     if (cell.hasWall(dir.wall)) continue;
-    const nr = here.row + dir.dr;
-    const nc = here.col + dir.dc;
-    if (!grid.isValidPosition(nr, nc)) continue;
+    const next = gridStep(grid, here.row, here.col, currentKey.endsWith(',u'), dir.dr, dir.dc);
+    if (!next) continue;
+    const { row: nr, col: nc } = next;
 
     let crossed = false;
     let pen = 0;
@@ -92,7 +92,7 @@ export function locateGrid(grid, tolerance, point, currentKey, startKey) {
 
     if (crossed && lateral && pen >= bestPen) {
       bestPen = pen;
-      best = gridKey(nr, nc);
+      best = gridKey(nr, nc) + (next.under ? ',u' : '');
     }
   }
 

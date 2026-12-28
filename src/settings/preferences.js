@@ -11,7 +11,7 @@ export const DEFAULT_PLAY_PREFERENCES = {
 };
 
 const AGE_RANGES = new Set(['3', '4-5', '6-8', '9-11', '12-14', '15-17', '18+']);
-const MAZE_STYLES = new Set(['classic', 'jagged', 'curvy', 'circular', 'squares', 'sphere']);
+const MAZE_STYLES = new Set(['classic', 'jagged', 'curvy', 'circular', 'squares', 'bridges', 'sphere']);
 
 /**
  * @param {object} [value]

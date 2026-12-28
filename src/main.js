@@ -7,6 +7,7 @@
 import { generateMaze } from './maze/generator.js';
 import { generateOrganicMaze } from './maze/organic-generator.js';
 import { generatePolarMaze } from './maze/polarGenerator.js';
+import { generateBridgeMaze } from './maze/bridges.js';
 import { generateSquaresMaze } from './maze/rooms-generator.js';
 import { validateMaze, solveMaze } from './maze/solver.js';
 import { renderMazesToPdf, downloadPdf } from './pdf/renderer.js';
@@ -214,6 +215,8 @@ function updatePreviewCanvas() {
   try {
     if (isCircular) {
       maze = generatePolarMaze({ ageRange, seed });
+    } else if (values.mazeStyle === 'bridges') {
+      maze = generateBridgeMaze({ ageRange, seed });
     } else if (values.mazeStyle === 'squares') {
       maze = generateSquaresMaze({ ageRange, seed });
     } else if (isOrganic) {
@@ -420,7 +423,9 @@ async function generateAndDownload(event) {
 
     if (oneOfEachAlgo && !isCircular) {
       const mazes = [];
-      if (values.mazeStyle === 'squares') {
+      if (values.mazeStyle === 'bridges') {
+        mazes.push(generateBridgeMaze({ ageRange: values.ageRange, seed: baseSeed }));
+      } else if (values.mazeStyle === 'squares') {
         for (let a = 0; a < GRID_ALGORITHM_IDS.length; a++) {
           mazes.push(generateSquaresMaze({
             ageRange: values.ageRange,
@@ -468,6 +473,8 @@ async function generateAndDownload(event) {
           mazes.push(generatePolarMaze({ ageRange: ageRangeKeys[l], seed: baseSeed + l }));
         }
         styleForPdf = 'classic';
+      } else if (values.mazeStyle === 'bridges') {
+        ageRangeKeys.forEach((ageRange, i) => mazes.push(generateBridgeMaze({ ageRange, seed: baseSeed + i })));
       } else if (values.mazeStyle === 'squares') {
         for (let l = 0; l < ageRangeKeys.length; l++) {
           mazes.push(generateSquaresMaze({ ageRange: ageRangeKeys[l], seed: baseSeed + l }));
@@ -501,6 +508,7 @@ async function generateAndDownload(event) {
       const includeCurrent = document.getElementById('include-current');
       const currentMaze = includeCurrent?.checked ? playApi.getMaze() : null;
       const packed = assemblePrintPack({
+        mixStyles: document.getElementById('mix-styles').checked,
         ageRange: values.ageRange,
         mazeStyle: values.mazeStyle,
         quantity: values.quantity,
@@ -533,6 +541,7 @@ async function generateAndDownload(event) {
     const pdfBytes = await renderMazesToPdf({
       mazes: result.mazes,
       style: styleForPdf,
+      pageStyles: result.pageStyles,
       ageRange: (oneOfEachLevel || oneOfEachAlgo) ? undefined : values.ageRange,
       theme: values.theme,
       debugMode: isDebugMode(),

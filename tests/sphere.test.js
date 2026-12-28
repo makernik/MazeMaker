@@ -210,19 +210,17 @@ describe('Sphere solver', () => {
 });
 
 describe('Sphere wall clearance', () => {
-  it('keeps Jagged and Curved walls clear of cell centers across difficulties', () => {
-    for (const ageRange of AGE_RANGES) {
-      for (const wallStyle of ['jagged', 'curved']) {
-        const maze = generateSphereMaze({ ageRange, seed: 11, wallStyle });
-        const centerClear = minWallCenterClearance(maze);
-        const corridorClear = minCorridorClearance(maze);
-        expect(centerClear).toBeGreaterThanOrEqual(maze.minClearance - 1e-9);
-        expect(corridorClear).toBeGreaterThan(maze.cellRadius * 0.18);
-        for (const line of maze.polylines) {
-          expect(line.points.length).toBeGreaterThanOrEqual(2);
-          for (const point of line.points) {
-            expect(Math.hypot(point.x, point.y, point.z)).toBeCloseTo(1, 8);
-          }
+  it.each(AGE_RANGES)('keeps Jagged and Curved walls clear of cell centers for %s', (ageRange) => {
+    for (const wallStyle of ['jagged', 'curved']) {
+      const maze = generateSphereMaze({ ageRange, seed: 11, wallStyle });
+      const centerClear = minWallCenterClearance(maze);
+      const corridorClear = minCorridorClearance(maze);
+      expect(centerClear).toBeGreaterThanOrEqual(maze.minClearance - 1e-9);
+      expect(corridorClear).toBeGreaterThan(maze.cellRadius * 0.18);
+      for (const line of maze.polylines) {
+        expect(line.points.length).toBeGreaterThanOrEqual(2);
+        for (const point of line.points) {
+          expect(Math.hypot(point.x, point.y, point.z)).toBeCloseTo(1, 8);
         }
       }
     }

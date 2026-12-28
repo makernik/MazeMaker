@@ -6,6 +6,7 @@
 import { generateMaze } from '../maze/generator.js';
 import { generateOrganicMaze } from '../maze/organic-generator.js';
 import { generatePolarMaze } from '../maze/polarGenerator.js';
+import { generateBridgeMaze } from '../maze/bridges.js';
 import { generateSquaresMaze } from '../maze/rooms-generator.js';
 import { generateSphereMaze, restyleSphereMaze } from '../maze/sphere-generator.js';
 import { getLayoutForMaze } from '../pdf/layout.js';
@@ -76,6 +77,11 @@ export function initPlay(options) {
     const value = toleranceFor(ageRange);
     toleranceInput.value = String(value);
     toleranceOutput.textContent = value.toFixed(2);
+  }
+
+  function instructions() {
+    if (state?.maze.grid?.bridges) return 'Go straight over or under each bridge. No turns on a bridge.';
+    return 'Draw from Start to Finish.';
   }
 
   function setPlayStatus(message, type) {
@@ -256,6 +262,7 @@ export function initPlay(options) {
       });
     }
     if (values.mazeStyle === 'circular') return generatePolarMaze({ ageRange: values.ageRange, seed });
+    if (values.mazeStyle === 'bridges') return generateBridgeMaze({ ageRange: values.ageRange, seed });
     if (values.mazeStyle === 'squares') return generateSquaresMaze({ ageRange: values.ageRange, seed });
     if (values.mazeStyle === 'jagged' || values.mazeStyle === 'curvy') {
       const maze = generateOrganicMaze({ ageRange: values.ageRange, seed });
@@ -299,7 +306,7 @@ export function initPlay(options) {
         configKey = plan.key;
         failures = 0;
         if (noteSeed) noteSeed(maze.seed);
-        setPlayStatus('Draw from Start to Finish.');
+        setPlayStatus(instructions());
         const view = await ensureSphereView();
         if (!view || ticket !== generation || !active) return;
         view.setPlayState(state);
@@ -313,7 +320,7 @@ export function initPlay(options) {
       configKey = plan.key;
       failures = 0;
       if (noteSeed) noteSeed(seed);
-      setPlayStatus('Draw from Start to Finish.');
+      setPlayStatus(instructions());
       render();
     } catch (error) {
       if (ticket !== generation || !active) return;
@@ -429,7 +436,7 @@ export function initPlay(options) {
     if (!active || !state || celebrating) return;
     const show = !state.hintVisible;
     state = setHintVisible(state, show);
-    setPlayStatus(show ? 'Hint shows the next two turns.' : 'Draw from Start to Finish.');
+    setPlayStatus(show ? 'Hint shows the next two turns.' : instructions());
     if (sphereView && state.maze.layout === 'sphere') sphereView.setPlayState(state);
     else render();
   });
@@ -437,7 +444,7 @@ export function initPlay(options) {
   clearBtn.addEventListener('click', () => {
     if (!active || !state || celebrating) return;
     state = clearPath(state);
-    setPlayStatus('Draw from Start to Finish.');
+    setPlayStatus(instructions());
     if (sphereView && state.maze.layout === 'sphere') sphereView.setPlayState(state);
     else render();
   });

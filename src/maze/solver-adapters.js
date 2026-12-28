@@ -4,7 +4,7 @@
  * getNeighbors must return deterministic order (see DEFERRED_IDEAS).
  */
 
-import { DIRECTIONS, DIRECTION_OFFSETS } from './grid.js';
+import { DIRECTIONS, DIRECTION_OFFSETS, gridStep } from './grid.js';
 import { POLAR_DIRECTIONS } from './polarGrid.js';
 
 /**
@@ -32,22 +32,23 @@ export function gridAdapter(mazeOrGrid) {
       for (const direction of Object.values(DIRECTIONS)) {
         if (cell.hasWall(direction)) continue;
         const [dRow, dCol] = DIRECTION_OFFSETS[direction];
-        const newRow = row + dRow;
-        const newCol = col + dCol;
-        if (!grid.isValidPosition(newRow, newCol)) continue;
-        out.push({ row: newRow, col: newCol });
+        const next = gridStep(grid, row, col, state.under, dRow, dCol);
+        if (next) out.push(next);
       }
       return out;
     },
     key(state) {
-      return `${state.row},${state.col}`;
+      return `${state.row},${state.col}` + (state.under ? ',u' : '');
     },
     *states() {
       for (let row = 0; row < grid.rows; row++)
-        for (let col = 0; col < grid.cols; col++) yield { row, col };
+        for (let col = 0; col < grid.cols; col++) {
+          yield { row, col };
+          if (grid.bridges?.has(row + ',' + col)) yield { row, col, under: true };
+        }
     },
     getTotalCells() {
-      return grid.rows * grid.cols;
+      return grid.rows * grid.cols + (grid.bridges?.size ?? 0);
     },
   };
 }

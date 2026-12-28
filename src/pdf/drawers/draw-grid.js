@@ -27,6 +27,27 @@ function drawWall(backend, x1, y1, x2, y2, thickness, isRounded) {
   backend.line(startX, startY, endX, endY);
 }
 
+// Splayed rails and short posts leave the horizontal deck clear.
+// Broken guides continue the north-south tunnel through the deck in grayscale.
+function drawBridge(backend, x, y, size) {
+  const line = (a, b, c, d) => backend.line(x + a * size, y + b * size, x + c * size, y + d * size);
+  backend.setStroke('#777777', size * 0.036, 'round');
+  for (const side of [0.27, 0.73]) {
+    for (const offset of [-0.12, 0.07, 0.26, 0.45, 0.64, 0.83, 1.02]) {
+      line(side, offset, side, offset + 0.1);
+    }
+  }
+  backend.setStroke('#000', size * 0.055, 'round');
+  for (const sign of [-1, 1]) {
+    const rail = 0.5 + sign * 0.23;
+    const end = 0.5 + sign * 0.5;
+    line(0, end, 0.16, rail);
+    line(0.16, rail, 0.84, rail);
+    line(0.84, rail, 1, end);
+    for (const post of [0.16, 0.84]) line(post, rail, post, rail + sign * 0.1);
+  }
+}
+
 function drawArrow(backend, x1, y1, x2, y2, headSize) {
   backend.setStroke('#000', 2, 'butt');
   backend.line(x1, y1, x2, y2);
@@ -56,6 +77,7 @@ export function drawWalls(backend, maze, layoutResult) {
       const cell = grid.getCell(row, col);
       const x = offsetX + col * cellSize;
       const y = offsetY + (grid.rows - 1 - row) * cellSize;
+      if (grid.bridges?.has(row + ',' + col)) drawBridge(backend, x, y, cellSize);
       if (cell.hasWall(DIRECTIONS.TOP)) {
         drawWall(backend, x, y + cellSize, x + cellSize, y + cellSize, effectiveThickness, isRounded);
       }

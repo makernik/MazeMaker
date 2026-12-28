@@ -129,6 +129,10 @@
                 <span>Squares</span>
               </label>
               <label class="toggle">
+                <input type="radio" name="maze-style" value="bridges" />
+                <span>Bridges</span>
+              </label>
+              <label class="toggle">
                 <input type="radio" name="maze-style" value="sphere" />
                 <span>Sphere</span>
               </label>
@@ -280,6 +284,13 @@
           <span class="print-include__text">
             Include the maze on screen
             <span class="print-include__note" id="include-current-note">The first page matches the maze you are playing.</span>
+          </span>
+        </label>
+        <label class="print-include">
+          <input type="checkbox" id="mix-styles" name="mix-styles" />
+          <span class="print-include__text">
+            Road trip mix
+            <span class="print-include__note">Cycle through six styles at this level, starting with your selection.</span>
           </span>
         </label>
         <button id="generate-btn" type="submit" class="primary-action">

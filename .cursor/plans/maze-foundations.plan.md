@@ -45,3 +45,4 @@ The original v0 constraints describe traditional mazes. Keep those defaults in p
 - C1 complete. 162 focused tests passed and `node scripts/check-squares.mjs` certified 3,500 expanded boards. Sharing the passage graph with Play was necessary here to remove the outer-only shortcut. Traditional wins still use the prior trace logic until C3.
 - C2 complete. All 38 focused tests and five Sphere browser checks passed, including the Medium to Easy regression. Batched the static walls and stopped idle drawing. Clearance ran inside the original timeout.
 - C3 complete. All 46 focused tests passed, including both paths through a diamond and illegal moves. Drags, taps, replay and tap-ahead share stepTrace.
+- C4a complete. All 18 bridge and pack tests passed. Checked a six-page sample at Medium, revised the bridge corners and kept a visible tip on the legal lane. Road trip mix is optional under D-033.

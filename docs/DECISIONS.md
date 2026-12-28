@@ -4,6 +4,10 @@ Architectural and design decisions for the Printable Maze Generator.
 
 ---
 
+## D-033 — Road trip mix (2026-12-28)
+
+Keep single-style packs as the default. Offer a checkbox to rotate through the six printable styles at one selected level. Begin with the selected style and optionally reuse the exact current maze. Preserve stable per-page seeds and keep gameplay ink out of the PDF. Use one line of instructions for crossings. Assume US Letter and monochrome home printing.
+
 ## D-032 — Sphere expedition is optional (2026-12-28)
 
 The owner asked to develop the features in the foundation review while preserving road-trip printing. Assume the existing single-route game remains the default. Limit intentional cycles to an explicitly selected, play-only Sphere expedition. Keep discovery and checkpoint state in memory. Give a visible, one-use hazard a safe bypass. No timers, currency or penalties across games. Keep the same seeded maze when changing the wall appearance.

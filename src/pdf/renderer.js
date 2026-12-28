@@ -45,7 +45,7 @@ function getThemesBase() {
  * @returns {Promise<Uint8Array>} PDF document as bytes
  */
 export async function renderMazesToPdf(config) {
-  const { mazes, style = 'classic', ageRange = '9-11', theme = 'none', debugMode = false, showSolution = false } = config;
+  const { mazes, style: defaultStyle = 'classic', ageRange = '9-11', theme = 'none', debugMode = false, showSolution = false } = config;
   
   // Create PDF document
   const pdfDoc = await PDFDocument.create({ updateMetadata: false });
@@ -60,7 +60,9 @@ export async function renderMazesToPdf(config) {
   const mazeHeight = PRINTABLE_HEIGHT - FOOTER_HEIGHT - 20;
   const mazeWidth = PRINTABLE_WIDTH;
 
-  for (const maze of mazes) {
+  for (const [index, maze] of mazes.entries()) {
+    const style = config.pageStyles?.[index] ?? defaultStyle;
+    if (maze.layout === 'sphere') throw new Error('Sphere is play-only');
     if (maze.layout === 'polar' && (!maze.polarGrid || !maze.start)) {
       throw new Error('Polar maze missing polarGrid or start; cannot render PDF.');
     }
@@ -85,6 +87,13 @@ export async function renderMazesToPdf(config) {
       await drawCornerImageDecorations(page, pdfDoc, getThemesBase(), '/themes/shapes/', shapeImageFiles, imageEmbedCache, DECOR_INSET, DECOR_SIZE);
     } else if (theme === 'animals' && animalImageFiles.length > 0) {
       await drawCornerImageDecorations(page, pdfDoc, getThemesBase(), '/themes/animals/', animalImageFiles, imageEmbedCache, DECOR_INSET, DECOR_SIZE);
+    }
+    if (maze.grid?.bridges?.size) {
+      const rule = 'Go straight over or under each bridge. No turns on a bridge.';
+      page.drawText(rule, {
+        x: (PAGE_WIDTH - boldFont.widthOfTextAtSize(rule, 10)) / 2,
+        y: MARGIN / 2 + 14, size: 10, font: boldFont,
+      });
     }
     drawFooter(page, font, debugMode ? {
       label: maze.preset?.label ?? '—',
