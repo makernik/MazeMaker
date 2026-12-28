@@ -13,12 +13,16 @@ const registry = new Map();
  * @returns {{ path: unknown[], length: number, solved: boolean }|null}
  */
 function solveBFS(adapter) {
-  const start = adapter.getStart();
-  const finish = adapter.getFinish();
+  const finish = adapter.key(adapter.getFinish());
+  return shortestRoute(adapter, adapter.getStart(), current => adapter.key(current) === finish);
+}
+
+// A predicate lets an expedition search for the nearest outstanding objective.
+export function shortestRoute(adapter, start, isGoal) {
   const queue = [start];
   const previous = new Map([[adapter.key(start), null]]);
   for (const current of queue) {
-    if (adapter.key(current) === adapter.key(finish)) {
+    if (isGoal(current)) {
       const path = [];
       for (let s = current; s != null; s = previous.get(adapter.key(s))) path.push(s);
       return { path: path.reverse(), length: path.length, solved: true };

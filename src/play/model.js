@@ -20,9 +20,10 @@ export function buildPlayModel(maze, layoutResult) {
   const board = buildPassages(maze);
   const check = inspectPassages(board);
   const expedition = maze.layout === 'sphere' && maze.expedition;
-  if (expedition ? !check.connected || check.passageCount !== check.totalCells : !check.isPerfect) {
-    throw new Error('Invalid play maze');
-  }
+  const playable = expedition
+    ? check.connected && check.passageCount === check.totalCells
+    : check.isPerfect;
+  if (!playable) throw new Error('Invalid play maze');
   const solution = getSolver('bfs')(board).path;
   const topology = { ...board, solution, ...buildTopology(maze, board) };
   const view = buildView(maze, layoutResult);

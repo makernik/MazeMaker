@@ -112,6 +112,7 @@ function getFormValues() {
   return {
     ageRange: ageRangeEl ? ageRangeEl.value : null,
     mazeStyle: mazeStyleEl ? mazeStyleEl.value : null,
+    expedition: Boolean(form?.querySelector('#sphere-expedition')?.checked),
     wallStyle: wallStyleEl ? wallStyleEl.value : 'jagged',
     theme: themeEl ? themeEl.value : null,
     quantity: quantitySlider ? parseInt(quantitySlider.value, 10) : 1,
@@ -376,7 +377,7 @@ function applyLevelAndStyle(prefs) {
 
 form.addEventListener('change', (e) => {
   if (e.target.name === 'age-range') syncLevelCompact();
-  if (e.target.name === 'age-range' || e.target.name === 'maze-style' || e.target.name === 'sphere-wall') {
+  if (['age-range', 'maze-style', 'sphere-wall', 'sphere-game'].includes(e.target.name)) {
     const values = getFormValues();
     rememberLevelAndStyle(values);
     syncSpherePrintChrome();

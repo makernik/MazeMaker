@@ -10,7 +10,7 @@ isProject: false
 **Status:** executing
 **Last updated:** 2026-12-28
 **Owner:** Codex
-**Related:** D-030 through D-032, based on 63e260d
+**Related:** D-030 through D-034, based on 63e260d
 
 ## Scope
 
@@ -31,6 +31,7 @@ The owner requested development in the order of the foundation review. Deliver a
 - C3 • Share the directed traversal of undirected passages across validation, solving, movement and hints. Separate a legal win from route selection.
 - C4 • Prove overpasses on the printable grid and intentional alternate paths in opt-in Sphere play.
 - C5 • Add discovery, navigation assistance, then a single reversible hazard. Keep prints free of session information.
+- C6 • Verify the standalone offline game on a local file URL and review the road trip packet. Run the fast graph checks on pull requests.
 
 ## Validation
 
@@ -47,3 +48,4 @@ The original v0 constraints describe traditional mazes. Keep those defaults in p
 - C3 complete. All 46 focused tests passed, including both paths through a diamond and illegal moves. Drags, taps, replay and tap-ahead share stepTrace.
 - C4a complete. All 18 bridge and pack tests passed. Checked a six-page sample at Medium, revised the bridge corners and kept a visible tip on the legal lane. Road trip mix is optional under D-033.
 - C4b complete. All 21 route and Sphere play tests passed. At each supported frequency, removing the new passage exactly recovered the original tree. A side loop alone cannot meet the required distance change.
+- C5 complete. The suite passed 360 unit tests. All 11 Chromium tests passed with software WebGL, including a first beacon, wall restyle, reset and a phone-size mixed download. All 400 full walks in `node scripts/check-expedition.mjs` finished safely. An additional Chromium solve took 76 moves on seed -1154427622. Desktop and narrow screen inspection led to a full-width progress strip, visible end arrows and a smaller level selector. No physical phone or printer was used.

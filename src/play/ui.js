@@ -37,6 +37,12 @@ export function initPlay(options) {
   const layoutEl = document.querySelector('.app-layout');
   const canvas = document.getElementById('sample-preview-canvas');
   const sphereStage = document.getElementById('sphere-stage');
+  const sphereCenter = document.getElementById('sphere-center');
+  const progress = document.getElementById('expedition-progress');
+  const lights = document.getElementById('beacon-lights');
+  const count = document.getElementById('beacon-count');
+  const coverage = document.getElementById('map-coverage');
+  const trap = document.getElementById('trap-state');
   const sphereModeToggle = document.getElementById('sphere-mode-toggle');
   const sphereWallFieldset = document.getElementById('sphere-wall-fieldset');
   const printOpen = document.getElementById('print-open');
@@ -80,8 +86,48 @@ export function initPlay(options) {
   }
 
   function instructions() {
+    if (state?.exploration) {
+      if (state.exploration.found.size === state.maze.expedition.beacons.length) return 'All beacons lit. Reach the green pin to finish.';
+      return state.trace.started
+        ? 'Collect the gold diamonds. A red X sends you back to your last checkpoint.'
+        : 'Tap the navy pin, collect three gold diamonds, then reach the green pin.';
+    }
+    if (state?.maze.layout === 'sphere') return 'Trace from the navy pin to the green pin. Drag elsewhere to spin.';
     if (state?.maze.grid?.bridges) return 'Go straight over or under each bridge. No turns on a bridge.';
     return 'Draw from Start to Finish.';
+  }
+
+  function showProgress() {
+    if (!state?.exploration) return;
+    const { found, visited, spent } = state.exploration;
+    const total = state.maze.expedition.beacons.length;
+    lights.textContent = '◆'.repeat(found.size) + '◇'.repeat(total - found.size);
+    count.textContent = found.size + '/' + total + ' beacons';
+    coverage.textContent = Math.floor(100 * visited.size / state.topology.states.size) + '% mapped';
+    trap.textContent = spent ? 'Trap spent' : 'Trap active';
+    trap.classList.toggle('spent', spent);
+  }
+
+  function acceptSphereStep(next) {
+    if (state === next) return;
+    const before = state;
+    state = next;
+    sphereView?.setPlayState(state);
+    if (state.exploration) {
+      showProgress();
+      const { found, spent } = state.exploration;
+      if (spent !== before.exploration.spent) {
+        setPlayStatus(found.size ? 'Trap sprung. Back at your last beacon.' : 'Trap sprung. Back at Start.');
+      } else if (found !== before.exploration.found) {
+        setPlayStatus(found.size === state.maze.expedition.beacons.length
+          ? instructions() : 'Beacon lit. Checkpoint saved for this run.', 'success');
+      } else if (!state.trace.solved && state.trace.stack.at(-1) === state.topology.finish) {
+        setPlayStatus('Light all three beacons first. Hint will guide you to the nearest one.');
+      } else if (!before.trace.started || before.trace.stack.at(-1) === state.topology.finish) {
+        setPlayStatus(instructions());
+      }
+    }
+    maybeSolved();
   }
 
   function setPlayStatus(message, type) {
@@ -92,7 +138,7 @@ export function initPlay(options) {
 
   function currentConfigKey() {
     const values = getFormValues();
-    return playConfigKey(values.ageRange, values.mazeStyle, values.wallStyle);
+    return playConfigKey(values.ageRange, values.mazeStyle, values.wallStyle, values.expedition);
   }
 
   function isSphereSelected() {
@@ -101,6 +147,11 @@ export function initPlay(options) {
 
   function syncSphereChrome() {
     const sphere = isSphereSelected();
+    const expedition = sphere && getFormValues().expedition;
+    sphereCenter.hidden = !sphere || !active;
+    progress.hidden = !expedition || !active;
+    if (active && label) label.textContent = expedition ? 'Sphere expedition' : 'Draw the path';
+    surface.classList.toggle('expedition', expedition);
     if (sphereWallFieldset) sphereWallFieldset.hidden = !sphere;
     if (sphereModeToggle) sphereModeToggle.hidden = !sphere || !active;
     if (printOpen) {
@@ -125,15 +176,11 @@ export function initPlay(options) {
       sphereLoad = import('./sphere-view.js').then(({ createSphereView }) => createSphereView(sphereStage, {
         onTracePoint(hit, lastHit, phase) {
           if (!active || celebrating || !state || state.maze.layout !== 'sphere') return;
-          state = phase === 'start' ? traceSphereArc(state, null, hit) : traceSphereArc(state, lastHit, hit);
-          if (sphereView) sphereView.setPlayState(state);
-          maybeSolved();
+          acceptSphereStep(traceSphereArc(state, phase === 'start' ? null : lastHit, hit));
         },
         onTapCell(cellId) {
           if (!active || celebrating || !state || state.maze.layout !== 'sphere') return;
-          state = tapSphereCell(state, cellId);
-          if (sphereView) sphereView.setPlayState(state);
-          maybeSolved();
+          acceptSphereStep(tapSphereCell(state, cellId));
         },
       }));
     }
@@ -162,12 +209,17 @@ export function initPlay(options) {
   function layoutFor(maze, fit) {
     const values = getFormValues();
     const style = values.mazeStyle === 'circular' ? 'classic' : values.mazeStyle;
-    return getLayoutForMaze(maze, {
+    const layout = getLayoutForMaze(maze, {
       pageWidth: fit.pageWidth,
       pageHeight: fit.pageHeight,
       margin: fit.margin,
       style,
     });
+    // Share the spare print footer space between the two end labels on screen.
+    if (layout.layoutType === 'grid' || layout.layoutType === 'squares') {
+      layout.offsetY = (fit.pageHeight - layout.cellSize * maze.rows) / 2;
+    }
+    return layout;
   }
 
   /**
@@ -258,6 +310,7 @@ export function initPlay(options) {
       return generateSphereMaze({
         ageRange: values.ageRange,
         seed,
+        expedition: values.expedition,
         wallStyle: values.wallStyle === 'curved' ? 'curved' : 'jagged',
       });
     }
@@ -283,6 +336,7 @@ export function initPlay(options) {
       ageRange: values.ageRange,
       mazeStyle: values.mazeStyle,
       wallStyle: values.wallStyle,
+      expedition: values.expedition,
       reason,
       currentSeed: state?.maze?.seed ?? 0,
       rollSeed: generateSeed,
@@ -307,6 +361,7 @@ export function initPlay(options) {
         failures = 0;
         if (noteSeed) noteSeed(maze.seed);
         setPlayStatus(instructions());
+        showProgress();
         const view = await ensureSphereView();
         if (!view || ticket !== generation || !active) return;
         view.setPlayState(state);
@@ -338,8 +393,12 @@ export function initPlay(options) {
     if (newBtn) newBtn.disabled = true;
     toleranceInput.disabled = true;
     state = setHintVisible(state, false);
-    if (celebrate) celebrate.hidden = false;
-    setPlayStatus('Solved', 'success');
+    const message = state.exploration ? 'Expedition complete' : 'Solved';
+    if (celebrate) {
+      celebrate.textContent = message;
+      celebrate.hidden = false;
+    }
+    setPlayStatus(message, 'success');
     render();
     pauseTimer = window.setTimeout(() => {
       pauseTimer = 0;
@@ -436,7 +495,9 @@ export function initPlay(options) {
     if (!active || !state || celebrating) return;
     const show = !state.hintVisible;
     state = setHintVisible(state, show);
-    setPlayStatus(show ? 'Hint shows the next two turns.' : instructions());
+    const hint = state.exploration ? 'Follow the dashed line toward your next goal.' : 'Hint shows the next two turns.';
+    setPlayStatus(show ? hint : instructions());
+    if (show && state.maze.layout === 'sphere') sphereView?.recenter();
     if (sphereView && state.maze.layout === 'sphere') sphereView.setPlayState(state);
     else render();
   });
@@ -444,9 +505,12 @@ export function initPlay(options) {
   clearBtn.addEventListener('click', () => {
     if (!active || !state || celebrating) return;
     state = clearPath(state);
+    showProgress();
     setPlayStatus(instructions());
-    if (sphereView && state.maze.layout === 'sphere') sphereView.setPlayState(state);
-    else render();
+    if (sphereView && state.maze.layout === 'sphere') {
+      sphereView.setPlayState(state);
+      sphereView.recenter();
+    } else render();
   });
 
   if (newBtn) {
@@ -512,6 +576,8 @@ export function initPlay(options) {
     if (!state || configKey !== currentConfigKey()) reseed('open');
     else render();
   }
+
+  sphereCenter.addEventListener('click', () => sphereView?.recenter());
 
   if (sphereModeToggle) {
     sphereModeToggle.addEventListener('click', () => {
