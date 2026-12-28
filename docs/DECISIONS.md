@@ -4,6 +4,22 @@ Architectural and design decisions for the Printable Maze Generator.
 
 ---
 
+## D-032 — Sphere expedition is optional (2026-12-28)
+
+The owner asked to develop the features in the foundation review while preserving road-trip printing. Assume the existing single-route game remains the default. Limit intentional cycles to an explicitly selected, play-only Sphere expedition. Keep discovery and checkpoint state in memory. Give a visible, one-use hazard a safe bypass. No timers, currency or penalties across games. Keep the same seeded maze when changing the wall appearance.
+
+## D-031 — One set of playable passages (2026-12-28)
+
+Extend D-010 and D-020. Use stable cell and passage keys for graph checks, route searches and legal moves. Geometry can offer a candidate move but only an open connection permits it. Finish and the active objectives decide completion. Keep traditional hints anchored to the furthest correct junction and guide exploration from the player’s current position. Crossing lanes have separate identities at the same coordinates. Assume grid bridges are the first printable crossover. Shared canvas and PDF geometry must show both lanes in black and white.
+
+## D-030 — Squares generation revision 2 and packet validation (2026-12-28)
+
+The original two-door rooms were optional during Kruskal and always open during play. Even Intro seed 5 let a player finish via an unrecognized second route. Reserve actual room connections before ordinary corridors. Check that required links are acyclic and all candidates together can connect the board. Repair a door in a stable order or reduce the room count within a fixed bound. Never publish an invalid layout. Changed seeds in Squares are intentional. Keep the other traditional algorithms and random order stable.
+
+Use the expanded room cells for solving and certification. Count each undirected edge once. A printed board must have reciprocal edges, a single component and one fewer passage than playable cells. Preserve the 1–10 page US Letter pack and optional identical first page from D-028. Omit time-varying PDF metadata so identical input produces identical output.
+
+---
+
 ## D-029 — Sphere mazes are play-only 3D (2026-12-28)
 
 **Context:** S1 added a geodesic Sphere maze backend. Players need to generate and solve those mazes in the browser. Sphere geometry does not map onto the US Letter print sheet.

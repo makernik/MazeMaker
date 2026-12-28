@@ -157,9 +157,10 @@ describe('generateSquaresMaze', () => {
     expect(maze.roomsGrid.roomCells.size).toBeGreaterThanOrEqual(0);
   });
 
-  it('outer maze grid is valid (solvable)', () => {
+  it('a grid with blocked room footprints cannot be certified in isolation', () => {
     const maze = generateSquaresMaze({ ageRange: '9-11', seed: 502 });
-    expect(validateMaze(maze.outerGrid)).toBe(true);
+    expect(validateMaze(maze.outerGrid)).toBe(false);
+    expect(validateMaze(maze)).toBe(true);
   });
 
   it('full squares maze is valid via solver adapter', () => {

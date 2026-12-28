@@ -3,9 +3,10 @@
  * Topology is independent of the canvas. View mapping follows the current layout.
  */
 
-import { DIRECTIONS, DIRECTION_OFFSETS } from '../maze/grid.js';
+import { buildPassages, inspectPassages } from '../maze/passages.js';
+import { squareCenter } from '../maze/solver-adapters.js';
 import { polarBoundaryFractions } from '../maze/polarRadii.js';
-import { solveMaze } from '../maze/solver.js';
+import { getSolver } from '../maze/solver-algorithms.js';
 import { computeCorridorWidth, curvyPoint } from '../pdf/drawers/organic-geometry.js';
 import { bowScaleFor, ensureBowScales } from '../maze/corridor-clearance.js';
 import { locateGrid, locateOrganic, locatePolar, locateSphere, gridKey, parseGridKey } from './locate.js';
@@ -16,11 +17,11 @@ import { locateGrid, locateOrganic, locatePolar, locateSphere, gridKey, parseGri
  * @returns {{ topology: object, view: object }}
  */
 export function buildPlayModel(maze, layoutResult) {
-  const solution = solveMaze(maze);
-  if (!solution || !solution.solved || !solution.path?.length) {
-    throw new Error('Play maze is not solvable');
-  }
-  const topology = buildTopology(maze, solution.path);
+  const board = buildPassages(maze);
+  const check = inspectPassages(board);
+  if (!check.isPerfect) throw new Error('Invalid play maze');
+  const solution = getSolver('bfs')(board).path;
+  const topology = { ...board, solution, ...buildTopology(maze, board) };
   const view = buildView(maze, layoutResult);
   return { topology, view };
 }
@@ -104,29 +105,18 @@ export function buildView(maze, layoutResult) {
   };
 }
 
-function buildTopology(maze, path) {
-  if (maze.layout === 'sphere') return sphereTopology(maze, path);
-  if (maze.layout === 'organic') return organicTopology(maze, path);
-  if (maze.layout === 'polar') return polarTopology(maze, path);
-  if (maze.layout === 'squares') return squaresTopology(maze, path);
-  return gridTopology(maze, path);
+function buildTopology(maze, board) {
+  if (maze.layout === 'sphere') return sphereTopology(maze);
+  if (maze.layout === 'organic') return organicTopology(maze);
+  if (maze.layout === 'polar') return polarTopology(maze);
+  if (maze.layout === 'squares') return squaresTopology(maze, board);
+  return gridTopology(maze);
 }
 
-function sphereTopology(maze, path) {
+function sphereTopology(maze) {
   const graph = maze.graph;
-  const neighbors = new Map();
-  for (const node of graph.nodes) {
-    const list = [];
-    const nids = graph.getNeighbors(node.id);
-    for (let i = 0; i < nids.length; i++) {
-      if (!graph.hasWall(node.id, nids[i])) list.push(String(nids[i]));
-    }
-    neighbors.set(String(node.id), list);
-  }
   const cellRadius = maze.cellRadius || 0.2;
   return {
-    solution: path.map((id) => String(id)),
-    neighbors,
     sampleStep: Math.max(cellRadius * 0.25, 0.02),
     graph,
     maze,
@@ -142,30 +132,11 @@ function sphereTopology(maze, path) {
   };
 }
 
-function gridTopology(maze, path) {
+function gridTopology(maze) {
   const grid = maze.grid;
-  const neighbors = new Map();
-  for (let r = 0; r < grid.rows; r++) {
-    for (let c = 0; c < grid.cols; c++) {
-      const list = [];
-      const cell = grid.getCell(r, c);
-      for (const dir of Object.values(DIRECTIONS)) {
-        if (cell.hasWall(dir)) continue;
-        const [dr, dc] = DIRECTION_OFFSETS[dir];
-        const nr = r + dr;
-        const nc = c + dc;
-        if (!grid.isValidPosition(nr, nc)) continue;
-        list.push(gridKey(nr, nc));
-      }
-      neighbors.set(gridKey(r, c), list);
-    }
-  }
   const start = grid.start;
   const startKey = gridKey(start.row, start.col);
-  const solution = path.map((p) => gridKey(p.row, p.col));
   return {
-    solution,
-    neighbors,
     sampleStep: 0.2,
     center(key) {
       const cell = parseGridKey(key);
@@ -177,24 +148,13 @@ function gridTopology(maze, path) {
   };
 }
 
-function organicTopology(maze, path) {
+function organicTopology(maze) {
   const graph = maze.graph;
   const curved = maze.organicCurve === 'curvy';
   const lineThickness = maze.preset?.lineThickness;
   const { halfW } = computeCorridorWidth(graph, curved ? lineThickness : undefined);
   const bowScales = curved ? ensureBowScales(maze, halfW, lineThickness ?? 1.5) : null;
-  const neighbors = new Map();
-  for (const node of graph.nodes) {
-    const list = [];
-    const nids = graph.getNeighbors(node.id);
-    for (let i = 0; i < nids.length; i++) {
-      if (!graph.hasWall(node.id, nids[i])) list.push(String(nids[i]));
-    }
-    neighbors.set(String(node.id), list);
-  }
   return {
-    solution: path.map((id) => String(id)),
-    neighbors,
     sampleStep: Math.max(halfW * 0.3, 0.5),
     center(key) {
       const node = graph.getNode(Number(key));
@@ -216,7 +176,7 @@ function organicTopology(maze, path) {
   };
 }
 
-function polarTopology(maze, path) {
+function polarTopology(maze) {
   const grid = maze.polarGrid;
   const maxRing = grid.maxRing;
   const edges = polarBoundaryFractions(
@@ -229,18 +189,8 @@ function polarTopology(maze, path) {
   for (let ring = 1; ring <= maxRing; ring++) {
     minWidth = Math.min(minWidth, edges[ring + 1] - edges[ring]);
   }
-  const neighbors = new Map();
-  for (let ring = 0; ring < grid.rings; ring++) {
-    const wedges = grid.wedgesAtRing(ring);
-    for (let wedge = 0; wedge < wedges; wedge++) {
-      const list = grid.getNeighbors(ring, wedge).map((n) => `${n.ring},${n.wedge}`);
-      neighbors.set(`${ring},${wedge}`, list);
-    }
-  }
   const start = maze.start ?? grid.start;
   return {
-    solution: path.map((p) => `${p.ring},${p.wedge}`),
-    neighbors,
     sampleStep: Math.max(minWidth * 0.25, 0.008),
     center(key) {
       const [ring, wedge] = key.split(',').map(Number);
@@ -264,19 +214,6 @@ function subKey(room, row, col) {
   return `s:${room.outerRow},${room.outerCol}:${row},${col}`;
 }
 
-function sameCell(a, b) {
-  return !!a && !!b && a.row === b.row && a.col === b.col;
-}
-
-function isInterior(room, row, col) {
-  return (
-    row >= room.outerRow &&
-    row < room.outerRow + room.outerSize &&
-    col >= room.outerCol &&
-    col < room.outerCol + room.outerSize
-  );
-}
-
 function subEntranceKey(room, openingRow, openingCol) {
   const index = room.openingCells.findIndex((o) => o.row === openingRow && o.col === openingCol);
   if (index < 0) return null;
@@ -285,72 +222,10 @@ function subEntranceKey(room, openingRow, openingCol) {
   return subKey(room, sub.row, sub.col);
 }
 
-function squaresTopology(maze, path) {
+function squaresTopology(maze, board) {
   const grid = maze.outerGrid;
   const roomsGrid = maze.roomsGrid;
   const rooms = [...roomsGrid.roomCells.values()];
-  const neighbors = new Map();
-
-  for (let r = 0; r < grid.rows; r++) {
-    for (let c = 0; c < grid.cols; c++) {
-      if (roomsGrid.isRoomCell(r, c)) continue;
-      const list = [];
-      const cell = grid.getCell(r, c);
-      for (const dir of Object.values(DIRECTIONS)) {
-        if (cell.hasWall(dir)) continue;
-        const [dr, dc] = DIRECTION_OFFSETS[dir];
-        const nr = r + dr;
-        const nc = c + dc;
-        if (!grid.isValidPosition(nr, nc)) continue;
-        if (roomsGrid.isRoomCell(nr, nc)) {
-          const room = roomsGrid.getRoomCell(nr, nc);
-          const entrance = room ? subEntranceKey(room, r, c) : null;
-          if (entrance && !list.includes(entrance)) list.push(entrance);
-        } else {
-          list.push(outerKey(nr, nc));
-        }
-      }
-      for (const room of rooms) {
-        for (let i = 0; i < room.openingCells.length; i++) {
-          const opening = room.openingCells[i];
-          if (!opening || opening.row !== r || opening.col !== c) continue;
-          const sub = i === 0 ? room.subStart : room.subFinish;
-          if (!sub) continue;
-          const key = subKey(room, sub.row, sub.col);
-          if (!list.includes(key)) list.push(key);
-        }
-      }
-      neighbors.set(outerKey(r, c), list);
-    }
-  }
-
-  for (const room of rooms) {
-    const sub = room.subGrid;
-    for (let r = 0; r < sub.rows; r++) {
-      for (let c = 0; c < sub.cols; c++) {
-        const list = [];
-        const cell = sub.getCell(r, c);
-        for (const dir of Object.values(DIRECTIONS)) {
-          if (cell.hasWall(dir)) continue;
-          const [dr, dc] = DIRECTION_OFFSETS[dir];
-          const nr = r + dr;
-          const nc = c + dc;
-          if (!sub.isValidPosition(nr, nc)) continue;
-          list.push(subKey(room, nr, nc));
-        }
-        if (room.subStart && room.subStart.row === r && room.subStart.col === c && room.openingCells[0]) {
-          list.push(outerKey(room.openingCells[0].row, room.openingCells[0].col));
-        }
-        if (room.subFinish && room.subFinish.row === r && room.subFinish.col === c && room.openingCells[1]) {
-          const exit = outerKey(room.openingCells[1].row, room.openingCells[1].col);
-          if (!list.includes(exit)) list.push(exit);
-        }
-        neighbors.set(subKey(room, r, c), list);
-      }
-    }
-  }
-
-  const solution = expandSquaresPath(maze, path);
   let minSpan = 1;
   for (const room of rooms) {
     minSpan = Math.min(minSpan, room.outerSize / room.subGrid.rows);
@@ -360,57 +235,14 @@ function squaresTopology(maze, path) {
   const startKey = outerKey(start.row, start.col);
 
   return {
-    solution,
-    neighbors,
     sampleStep: Math.max(0.05, 0.2 * minSpan),
     center(key) {
-      if (key.startsWith('o:')) {
-        const cell = parseGridKey(key.slice(2));
-        return { x: cell.col + 0.5, y: cell.row + 0.5 };
-      }
-      const parts = key.slice(2).split(':');
-      const [or, oc] = parts[0].split(',').map(Number);
-      const [sr, sc] = parts[1].split(',').map(Number);
-      const room = rooms.find((item) => item.outerRow === or && item.outerCol === oc);
-      const S = room.subGrid.rows;
-      const K = room.outerSize;
-      return {
-        x: room.outerCol + ((sc + 0.5) / S) * K,
-        y: room.outerRow + ((sr + 0.5) / S) * K,
-      };
+      return squareCenter(maze, board.states.get(key));
     },
     locate(point, currentKey, tolerance) {
       return locateSquares(maze, rooms, startKey, point, currentKey, tolerance);
     },
   };
-}
-
-function expandSquaresPath(maze, path) {
-  const rooms = [...maze.roomsGrid.roomCells.values()];
-  const keys = [];
-  for (let i = 0; i < path.length; i++) {
-    const cell = path[i];
-    const roomHere = maze.roomsGrid.getRoomCell(cell.row, cell.col);
-    if (roomHere && isInterior(roomHere, cell.row, cell.col)) {
-      keys.push(...subPathKeys(roomHere, path[i - 1], path[i + 1]));
-      continue;
-    }
-    keys.push(outerKey(cell.row, cell.col));
-    const next = path[i + 1];
-    if (!next) continue;
-    const linked = rooms.find((room) => {
-      const [a, b] = room.openingCells;
-      return (sameCell(a, cell) && sameCell(b, next)) || (sameCell(b, cell) && sameCell(a, next));
-    });
-    if (linked) keys.push(...subPathKeys(linked, cell, next));
-  }
-  return keys;
-}
-
-function subPathKeys(room, fromOuter, toOuter) {
-  const forward = sameCell(room.openingCells[0], fromOuter) || sameCell(room.openingCells[1], toOuter);
-  const ordered = forward ? room.subSolutionPath : [...room.subSolutionPath].reverse();
-  return ordered.map((cell) => subKey(room, cell.row, cell.col));
 }
 
 function locateSquares(maze, rooms, startKey, point, currentKey, tolerance) {

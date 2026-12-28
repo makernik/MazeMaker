@@ -1,3 +1,4 @@
+import { squareCenter } from '../../maze/solver-adapters.js';
 /**
  * Squares style drawer: outer maze + room cells (embedded sub-mazes).
  * C4: minimal — draw outer grid walls and labels; solution overlay for outer path.
@@ -216,23 +217,8 @@ function drawRoomCell(backend, roomCell, roomX, roomY, blockSize, lineThickness,
     Math.max(0.4, subCellSize * 0.15),
   );
   const subGrid = roomCell.subGrid;
-  const openingIndicesTop = K > 1 && roomCell.openingCells?.length ? getOpeningIndicesForSide(or, oc, K, roomCell.openingCells, DIRECTIONS.TOP) : new Set();
-  const openingIndicesBottom = K > 1 && roomCell.openingCells?.length ? getOpeningIndicesForSide(or, oc, K, roomCell.openingCells, DIRECTIONS.BOTTOM) : new Set();
-  const openingIndicesLeft = K > 1 && roomCell.openingCells?.length ? getOpeningIndicesForSide(or, oc, K, roomCell.openingCells, DIRECTIONS.LEFT) : new Set();
-  const openingIndicesRight = K > 1 && roomCell.openingCells?.length ? getOpeningIndicesForSide(or, oc, K, roomCell.openingCells, DIRECTIONS.RIGHT) : new Set();
-  /** Sub-cell span [subIdx/N, (subIdx+1)/N); segment i [i/K, (i+1)/K). Skip perimeter segment if it overlaps any opening. */
-  const skipSubBoundary = (subIdx, openingIndices) => {
-    if (K <= 1 || openingIndices.size === 0) return false;
-    const subStart = subIdx / roomSubSize;
-    const subEnd = (subIdx + 1) / roomSubSize;
-    for (const i of openingIndices) {
-      const segStart = i / K;
-      const segEnd = (i + 1) / K;
-      if (subStart < segEnd && subEnd > segStart) return true;
-    }
-    return false;
-  };
-
+  // A door occupies exactly one carved sub-cell. Suppressing a full outer
+  // segment would make adjacent closed sub-cells look like extra entrances.
   const onRoomTop = (sr) => sr === 0;
   const onRoomBottom = (sr) => sr === roomSubSize - 1;
   const onRoomLeft = (sc) => sc === 0;
@@ -246,19 +232,19 @@ function drawRoomCell(backend, roomCell, roomX, roomY, blockSize, lineThickness,
       const sx = roomX + sc * subCellSize;
       const sy = roomY + (roomSubSize - 1 - sr) * subCellSize;
       if (cell.hasWall(DIRECTIONS.TOP)) {
-        if (onRoomTop(sr)) { if (!ROOM_OUTER_BORDER_HEAVY && !skipSubBoundary(sc, openingIndicesTop)) backend.line(sx, sy + subCellSize, sx + subCellSize, sy + subCellSize); }
+        if (onRoomTop(sr)) { if (!ROOM_OUTER_BORDER_HEAVY) backend.line(sx, sy + subCellSize, sx + subCellSize, sy + subCellSize); }
         else backend.line(sx, sy + subCellSize, sx + subCellSize, sy + subCellSize);
       }
       if (cell.hasWall(DIRECTIONS.BOTTOM)) {
-        if (onRoomBottom(sr)) { if (!ROOM_OUTER_BORDER_HEAVY && !skipSubBoundary(sc, openingIndicesBottom)) backend.line(sx, sy, sx + subCellSize, sy); }
+        if (onRoomBottom(sr)) { if (!ROOM_OUTER_BORDER_HEAVY) backend.line(sx, sy, sx + subCellSize, sy); }
         else backend.line(sx, sy, sx + subCellSize, sy);
       }
       if (cell.hasWall(DIRECTIONS.LEFT)) {
-        if (onRoomLeft(sc)) { if (!ROOM_OUTER_BORDER_HEAVY && !skipSubBoundary(sr, openingIndicesLeft)) backend.line(sx, sy, sx, sy + subCellSize); }
+        if (onRoomLeft(sc)) { if (!ROOM_OUTER_BORDER_HEAVY) backend.line(sx, sy, sx, sy + subCellSize); }
         else backend.line(sx, sy, sx, sy + subCellSize);
       }
       if (cell.hasWall(DIRECTIONS.RIGHT)) {
-        if (onRoomRight(sc)) { if (!ROOM_OUTER_BORDER_HEAVY && !skipSubBoundary(sr, openingIndicesRight)) backend.line(sx + subCellSize, sy, sx + subCellSize, sy + subCellSize); }
+        if (onRoomRight(sc)) { if (!ROOM_OUTER_BORDER_HEAVY) backend.line(sx + subCellSize, sy, sx + subCellSize, sy + subCellSize); }
         else backend.line(sx + subCellSize, sy, sx + subCellSize, sy + subCellSize);
       }
     }
@@ -371,78 +357,16 @@ export function drawLabels(backend, maze, layoutResult, options = {}) {
   }
 }
 
-/**
- * Draw outer solution path and, for room cells on the path, their inner subSolutionPath.
- * Rooms not on the critical path get no inner path (dead-end indistinguishability).
- *
- * @param {object} backend - DrawBackend
- * @param {object} maze - Maze with outerGrid, roomsGrid
- * @param {object[]} path - Outer path [{ row, col }]
- * @param {object} layoutResult - { offsetX, offsetY, cellSize, roomSubSize }
- */
-export function drawSolutionOverlay(backend, maze, path, layoutResult) {
-  const grid = maze.outerGrid;
-  const roomsGrid = maze.roomsGrid;
-  const { offsetX, offsetY, cellSize, roomSubSize } = layoutResult;
-  const rows = grid.rows;
-
+// The solver includes every interior cell, in direction of travel.
+export function drawSolutionOverlay(backend, maze, path, { offsetX, offsetY, cellSize }) {
   backend.save();
   backend.setStroke('#666', 1.5, 'butt');
   backend.setDash([4, 4]);
   backend.setOpacity(0.7);
-
-  const isOpeningPair = (a, b) => {
-    if (!roomsGrid?.roomCells) return false;
-    for (const room of roomsGrid.roomCells.values()) {
-      const oc = room.openingCells;
-      if (!oc || oc.length < 2) continue;
-      const match = (oc[0].row === a.row && oc[0].col === a.col && oc[1].row === b.row && oc[1].col === b.col) ||
-        (oc[0].row === b.row && oc[0].col === b.col && oc[1].row === a.row && oc[1].col === a.col);
-      if (match) return true;
-    }
-    return false;
-  };
-
-  for (let i = 1; i < path.length; i++) {
-    const prev = path[i - 1];
-    const curr = path[i];
-    if (isOpeningPair(prev, curr)) continue;
-    const x1 = offsetX + (prev.col + 0.5) * cellSize;
-    const y1 = offsetY + (rows - 1 - prev.row + 0.5) * cellSize;
-    const x2 = offsetX + (curr.col + 0.5) * cellSize;
-    const y2 = offsetY + (rows - 1 - curr.row + 0.5) * cellSize;
-    backend.line(x1, y1, x2, y2);
-  }
-
-  // Inner solution for rooms on the critical path only (1×1: path contains room cell; block: path contains both openings)
-  if (roomsGrid && path.length > 0) {
-    const pathCellKeys = new Set(path.map((p) => `${p.row},${p.col}`));
-    const subSize = roomSubSize ?? 0;
-    const roomOuterSize = roomsGrid.roomOuterSize ?? 1;
-    for (const roomCell of roomsGrid.roomCells.values()) {
-      const onPath = roomOuterSize === 1
-        ? pathCellKeys.has(`${roomCell.outerRow},${roomCell.outerCol}`)
-        : (roomCell.openingCells?.length >= 2 &&
-           pathCellKeys.has(`${roomCell.openingCells[0].row},${roomCell.openingCells[0].col}`) &&
-           pathCellKeys.has(`${roomCell.openingCells[1].row},${roomCell.openingCells[1].col}`));
-      if (!onPath) continue;
-      const subPath = roomCell.subSolutionPath;
-      if (!subPath || subPath.length < 2) continue;
-      const K = roomCell.outerSize ?? 1;
-      const roomX = offsetX + roomCell.outerCol * cellSize;
-      const roomY = offsetY + (rows - roomCell.outerRow - K) * cellSize;
-      const subCellSize = subSize > 0 ? (K * cellSize) / subSize : cellSize;
-      for (let j = 1; j < subPath.length; j++) {
-        const prev = subPath[j - 1];
-        const curr = subPath[j];
-        const x1 = roomX + (prev.col + 0.5) * subCellSize;
-        const y1 = roomY + (subSize - 1 - prev.row + 0.5) * subCellSize;
-        const x2 = roomX + (curr.col + 0.5) * subCellSize;
-        const y2 = roomY + (subSize - 1 - curr.row + 0.5) * subCellSize;
-        backend.line(x1, y1, x2, y2);
-      }
-    }
-  }
-
+  const points = path.map(cell => {
+    const { x, y } = squareCenter(maze, cell);
+    return [offsetX + x * cellSize, offsetY + (maze.rows - y) * cellSize];
+  });
+  for (let i = 1; i < points.length; i++) backend.line(...points[i - 1], ...points[i]);
   backend.restore();
 }

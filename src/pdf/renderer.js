@@ -48,7 +48,7 @@ export async function renderMazesToPdf(config) {
   const { mazes, style = 'classic', ageRange = '9-11', theme = 'none', debugMode = false, showSolution = false } = config;
   
   // Create PDF document
-  const pdfDoc = await PDFDocument.create();
+  const pdfDoc = await PDFDocument.create({ updateMetadata: false });
   /** @type {Map<string, import('pdf-lib').PDFImage>} cache of image path -> embedded image */
   const imageEmbedCache = new Map();
   

@@ -227,3 +227,16 @@ describe('Solver with mock adapter', () => {
     expect(solution).toBeNull();
   });
 });
+
+it('distinguishes a tree from a connected cycle and a one-sided breach', () => {
+  const grid = new MazeGrid(2, 2);
+  const [a, b, c, d] = grid.cells.flat();
+  for (const [u, v] of [[a,b],[a,c],[b,d]]) grid.removeWallBetween(u, v);
+  expect(validateMaze(grid)).toBe(true);
+  c.removeWall(DIRECTIONS.RIGHT);
+  expect(validateMaze(grid)).toBe(false);
+  d.removeWall(DIRECTIONS.LEFT);
+  expect(isPerfectMaze(grid)).toMatchObject({ allCellsReachable: true, isPerfect: false });
+  expect(validateMaze(grid)).toBe(false);
+  expect(solveMaze(grid).solved).toBe(true);
+});

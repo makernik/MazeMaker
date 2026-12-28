@@ -1,12 +1,6 @@
-/**
- * Maze Solver - BFS Pathfinder
- *
- * Validates that a maze has exactly one solution using BFS (Breadth-First Search).
- * Supports grid and organic mazes via maze adapters and a pluggable algorithm registry (see solver-adapters.js, solver-algorithms.js).
- */
-
+// Route search and the stronger tree certificate are separate operations.
 import { DIRECTIONS, DIRECTION_OFFSETS } from './grid.js';
-import { getAdapterForMaze } from './solver-adapters.js';
+import { buildPassages, inspectPassages } from './passages.js';
 import { getSolver } from './solver-algorithms.js';
 
 /**
@@ -17,60 +11,19 @@ import { getSolver } from './solver-algorithms.js';
  * @returns {object|null} Solution: { path, length, solved }. Grid path is [{row,col}]; organic path is node ids.
  */
 export function solveMaze(mazeOrGrid, options = {}) {
-  const adapter = getAdapterForMaze(mazeOrGrid);
-  const algorithmId = options.algorithm ?? 'bfs';
-  const solve = getSolver(algorithmId);
-  return solve(adapter);
+  const board = buildPassages(mazeOrGrid);
+  if (!board.valid) return null;
+  const result = getSolver(options.algorithm ?? 'bfs')(board);
+  return result && { ...result, path: result.path.map(key => board.states.get(key)) };
 }
 
-/**
- * Validate that a maze is solvable. Accepts full maze object or grid.
- *
- * @param {object} mazeOrGrid - Maze object or MazeGrid
- * @param {object} [options] - Optional. algorithm: solver id (default 'bfs').
- * @returns {boolean}
- */
-export function validateMaze(mazeOrGrid, options = {}) {
-  const solution = solveMaze(mazeOrGrid, options);
-  return solution !== null && solution.solved;
+/** Traditional and printable mazes must be connected, undirected trees. */
+export function validateMaze(mazeOrGrid) {
+  return isPerfectMaze(mazeOrGrid).isPerfect;
 }
 
-/**
- * Check if a maze is a "perfect" maze (single solution): all cells reachable from start.
- * Works for grid and organic (and any topology with an adapter that has getTotalCells).
- *
- * @param {object} mazeOrGrid - Maze object or MazeGrid
- * @returns {object} { isPerfect, reachableCells, totalCells, allCellsReachable }
- */
 export function isPerfectMaze(mazeOrGrid) {
-  const adapter = getAdapterForMaze(mazeOrGrid);
-  const totalCells = typeof adapter.getTotalCells === 'function' ? adapter.getTotalCells() : null;
-  if (totalCells == null) {
-    return { isPerfect: false, reachableCells: 0, totalCells: 0, allCellsReachable: false };
-  }
-
-  const start = adapter.getStart();
-  const visited = new Set([adapter.key(start)]);
-  const queue = [start];
-
-  while (queue.length > 0) {
-    const state = queue.shift();
-    for (const nextState of adapter.getNeighbors(state)) {
-      const k = adapter.key(nextState);
-      if (visited.has(k)) continue;
-      visited.add(k);
-      queue.push(nextState);
-    }
-  }
-
-  const reachableCells = visited.size;
-  const isPerfect = reachableCells === totalCells;
-  return {
-    isPerfect,
-    reachableCells,
-    totalCells,
-    allCellsReachable: isPerfect,
-  };
+  return inspectPassages(buildPassages(mazeOrGrid));
 }
 
 /**

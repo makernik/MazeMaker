@@ -1,0 +1,45 @@
+---
+name: Playable passages and expedition
+overview: Repair tree generation before extending interactive play and preserve the family print workflow.
+todos: []
+isProject: false
+---
+
+# Plan for MazeMaker
+
+**Status:** executing
+**Last updated:** 2026-12-28
+**Owner:** Codex
+**Related:** D-030 through D-032, based on 63e260d
+
+## Scope
+
+The owner requested development in the order of the foundation review. Deliver a playable branch with one example of each mechanic and a printable road-trip packet. Keep all progress local to the session. No deployment, accounts, scoring economy, external assets or printable globe.
+
+## Expected file tree
+
+- `src/maze/` for room constraints, passage graph, grid crossings and sphere design
+- `src/play/` for movement, session, controls and drawing
+- `src/pdf/`, `src/print/`, `src/main.js`, `src/index.html`, `src/settings/`, `src/styles/` for print and controls
+- `tests/`, `e2e/`, `docs/DECISIONS.md`, README and this plan
+
+## Checkpoints
+
+- C0 • Baseline recorded in the review. Build and 8 browser tests passed. Unit suite 323/325 with PDF timestamp drift and a Sphere test timeout. Squares produced 1,111 trees in 3,500 cases.
+- C1 • Restore Squares and packet invariants. Test the known failures and verify the expanded graph.
+- C2 • Keep Sphere trace geometry on the globe and replace board and session together. Reproduce Medium to Easy and test style changes.
+- C3 • Share the directed traversal of undirected passages across validation, solving, movement and hints. Separate a legal win from route selection.
+- C4 • Prove overpasses on the printable grid and intentional alternate paths in opt-in Sphere play.
+- C5 • Add discovery, navigation assistance, then a single reversible hazard. Keep prints free of session information.
+
+## Validation
+
+Run focused Vitest and fixed seed sweeps between changes, then npm test, npm run build and the Playwright suite. Inspect the phone and desktop layouts, exercise an actual solve and parse a multi-page PDF. Require connected trees for printed boards and solvable alternative routes for the optional game. No release from this branch.
+
+## Risks and assumptions
+
+The original v0 constraints describe traditional mazes. Keep those defaults in place. The owner explicitly requested development of the reviewed features. Only the optional Sphere game may contain loops. Entry into that mode is a deliberate choice and stays in memory. Revisit placement and mobile controls on real hardware before a release.
+
+## Validation log
+
+- C1 complete. 162 focused tests passed and `node scripts/check-squares.mjs` certified 3,500 expanded boards. Sharing the passage graph with Play was necessary here to remove the outer-only shortcut. Traditional wins still use the prior trace logic until C3.

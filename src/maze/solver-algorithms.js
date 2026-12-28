@@ -15,20 +15,19 @@ const registry = new Map();
 function solveBFS(adapter) {
   const start = adapter.getStart();
   const finish = adapter.getFinish();
-  const queue = [{ state: start, path: [start] }];
-  const visited = new Set([adapter.key(start)]);
-
-  while (queue.length > 0) {
-    const current = queue.shift();
-    if (adapter.key(current.state) === adapter.key(finish)) {
-      return { path: current.path, length: current.path.length, solved: true };
+  const queue = [start];
+  const previous = new Map([[adapter.key(start), null]]);
+  for (const current of queue) {
+    if (adapter.key(current) === adapter.key(finish)) {
+      const path = [];
+      for (let s = current; s != null; s = previous.get(adapter.key(s))) path.push(s);
+      return { path: path.reverse(), length: path.length, solved: true };
     }
-    const neighbors = adapter.getNeighbors(current.state);
-    for (const nextState of neighbors) {
-      const k = adapter.key(nextState);
-      if (visited.has(k)) continue;
-      visited.add(k);
-      queue.push({ state: nextState, path: [...current.path, nextState] });
+    for (const next of adapter.getNeighbors(current)) {
+      const key = adapter.key(next);
+      if (previous.has(key)) continue;
+      previous.set(key, current);
+      queue.push(next);
     }
   }
   return null;
