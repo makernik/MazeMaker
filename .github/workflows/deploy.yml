@@ -25,6 +25,28 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+      # Temporary phone preview. Only publish a reviewed commit, never a moving PR head.
+      - name: Check out the phone preview from PR 18
+        uses: actions/checkout@v4
+        with:
+          ref: b1b4a136a1adab4f7bdfbebc52d5bf73e4ec0d97
+          path: phone-preview
+          persist-credentials: false
+      - name: Add the phone preview at /test/
+        working-directory: phone-preview
+        run: |
+          set -euo pipefail
+          test ! -e ../dist/test
+          npm ci --ignore-scripts --no-audit --no-fund
+          # Both paths share an origin. Keep the test level and style separate.
+          sed -i "s/'mazemaker[.]play'/'mazemaker.test.play'/" src/settings/preferences.js
+          grep -Fq "'mazemaker.test.play'" src/settings/preferences.js
+          sed -i 's|<title>MakerNik Maze Generator</title>|<meta name="robots" content="noindex, nofollow" /><title>MakerNik Maze Preview</title>|; s|<h1>Maze Generator</h1>|<h1>Maze preview</h1>|' src/index.html
+          npm run build -- --base=/test/
+          grep -Fq 'src="/test/assets/' dist/index.html
+          grep -Fq 'noindex' dist/index.html
+          rm dist/CNAME
+          mv dist ../dist/test
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
