@@ -4,6 +4,7 @@
  */
 
 import { createRng, generateSeed } from '../utils/rng.js';
+import { addExpeditionRoute } from './expedition.js';
 import { getDifficultyPreset } from '../utils/constants.js';
 import {
   add3,
@@ -34,6 +35,7 @@ const GREAT_CIRCLE_STEP = 0.035;
  * @param {string} [config.ageRange]
  * @param {number} [config.seed]
  * @param {string} [config.wallStyle] - 'jagged' | 'curved'
+ * @param {boolean} [config.expedition] - opt in to alternate paths and discovery
  * @param {number} [config.frequency] - optional override of the age-range frequency
  * @returns {object} Sphere maze object
  */
@@ -55,6 +57,7 @@ export function generateSphereMaze(config = {}) {
   const startId = graph.chooseStartFacingCamera();
   const finishId = chooseFarthestFinish(graph, startId);
 
+  const expedition = config.expedition ? addExpeditionRoute(graph, startId, finishId, seed) : null;
   const geometry = wallGeometry(graph, seed, style);
 
   const cells = graph.nodes.map((node) => ({
@@ -68,6 +71,7 @@ export function generateSphereMaze(config = {}) {
 
   return {
     layout: 'sphere',
+    ...(expedition && { expedition }),
     wallStyle: style,
     graph,
     nodes: graph.nodes,

@@ -4,6 +4,10 @@ Architectural and design decisions for the Printable Maze Generator.
 
 ---
 
+## D-034 — First expedition rules (2026-12-28)
+
+Assume players choosing Expedition want a goal beyond reaching the green pin. Use one shortcut spanning part of the original solution and keep at least two thirds of the original distance. Check that removing the new passage restores the longer route. Require three gold beacons in any order, including a side trip when possible, before finishing. The mode itself is optional and the standard game has no collection requirement. A beacon doubles as a checkpoint. A single visible red X returns the player to the last beacon or Start and then disarms. It must be possible to collect everything and finish without touching it. Start over resets discovery. Changing wall appearance and rotating the globe preserve progress. Revisit beacon count and guidance after phone playtesting.
+
 ## D-033 — Road trip mix (2026-12-28)
 
 Keep single-style packs as the default. Offer a checkbox to rotate through the six printable styles at one selected level. Begin with the selected style and optionally reuse the exact current maze. Preserve stable per-page seeds and keep gameplay ink out of the PDF. Use one line of instructions for crossings. Assume US Letter and monochrome home printing.

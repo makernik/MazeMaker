@@ -19,7 +19,10 @@ import { locateGrid, locateOrganic, locatePolar, locateSphere, gridKey, parseGri
 export function buildPlayModel(maze, layoutResult) {
   const board = buildPassages(maze);
   const check = inspectPassages(board);
-  if (!check.isPerfect) throw new Error('Invalid play maze');
+  const expedition = maze.layout === 'sphere' && maze.expedition;
+  if (expedition ? !check.connected || check.passageCount !== check.totalCells : !check.isPerfect) {
+    throw new Error('Invalid play maze');
+  }
   const solution = getSolver('bfs')(board).path;
   const topology = { ...board, solution, ...buildTopology(maze, board) };
   const view = buildView(maze, layoutResult);
