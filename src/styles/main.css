@@ -1245,6 +1245,15 @@ input[type="range"]:focus-visible::-moz-range-thumb {
     grid-template-rows: auto auto auto auto;
   }
 
+  /* Keep the globe anchored when status messages wrap or shrink. */
+  .app-layout.mode-play:has(.sphere-play) {
+    grid-template-rows: auto auto 1fr auto;
+  }
+
+  .app-layout.mode-play:has(.sphere-play) #play-status {
+    min-height: 3em;
+  }
+
   .app-layout.mode-play .preview-area,
   .app-layout.mode-play .sample-preview {
     height: auto;

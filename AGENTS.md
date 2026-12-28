@@ -7,7 +7,7 @@ No new concepts. No expansion. Just sharper authority, fewer words, and less roo
 
 ## Current scope (2026-12-28)
 
-Plans and versioned specs live in `.cursor/plans/`. The historical v0 rules below govern the traditional printable pack. For the current interface, follow D-028 through D-035 in `docs/DECISIONS.md` and the approved play plans. Keep the shipped MakerNik typography. All printable mazes must be trees. D-032 limits intentional loops to opt-in Sphere expedition play. Never persist progress or expose expedition state in a PDF.
+Plans and versioned specs live in `.cursor/plans/`. The historical v0 rules below govern the traditional printable pack. For the current interface, follow D-028 through D-036 in `docs/DECISIONS.md` and the approved play plans. Keep the shipped MakerNik typography. All printable mazes must be trees. D-032 limits intentional loops to opt-in Sphere expedition play. Never persist progress or expose expedition state in a PDF.
 
 This file defines **how agents work in this repo**.
 This project is intentionally small. Preserve that.

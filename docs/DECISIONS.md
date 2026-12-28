@@ -4,6 +4,12 @@ Architectural and design decisions for the Printable Maze Generator.
 
 ---
 
+## D-036 — Move the globe between strokes (2026-12-28)
+
+The phone test found reversed drags after a few moves. The old rim handler turned the camera for every pointer sample, even when the marker was stuck at a wall. It also changed the up vector while OrbitControls kept its original polar axis. The resulting motion depended on event frequency and could reverse across a pole.
+
+Assume a drag from the current marker means draw and a drag elsewhere means move the globe under the finger. Lock the gesture until lift or cancel. Keep the camera fixed throughout a stroke. In Auto, a legal move into the outer third of the view brings the marker back to center once on release. Stop the short transition on new input and respect reduced motion. Preserve camera orientation relative to the globe while following the marker. Use screen-relative rotation with no polar clamp or residual spin. Keep deliberate tap backtracking, manual Draw and Spin, and pinch and wheel zoom. Pinching cancels the one-finger gesture until both fingers lift. Reserve two lines for phone status messages to keep the globe stationary as the hint changes.
+
 ## D-035 — Portable road trip build (2026-12-28)
 
 Assume a laptop may have no service on a trip. Keep the normal Vite build and its lazy Sphere import. Offer a separate, larger single HTML file that includes WebGL, PDF generation, fonts, the brand mark and notices. Generate it on demand outside the Pages deployment. No cache, install, or server is needed. If browser storage is blocked, use the default level and style. The six-page Medium packet is a sample and families can choose the level and page count themselves.

@@ -3,6 +3,7 @@ import { PerspectiveCamera, Vector3 } from 'three';
 import { PDFDocument } from 'pdf-lib';
 import { readFile } from 'node:fs/promises';
 import { generateSphereMaze } from '../src/maze/sphere-generator.js';
+import { createSphereCamera } from '../src/play/sphere-camera.js';
 import { createPlayState } from '../src/play/session.js';
 
 test('the first beacon survives a wall change and resets on Start over', async ({ page }) => {
@@ -21,14 +22,15 @@ test('the first beacon survives a wall change and resets on Start over', async (
   const aspect = width / height;
   const fov = 360 / Math.PI * Math.atan(Math.tan(21 * Math.PI / 180) / Math.min(1, aspect));
   const camera = new PerspectiveCamera(fov, aspect, 0.1, 20);
-  const first = topology.solution.indexOf(maze.expedition.beacons[0]);
+  const view = createSphereCamera(camera, () => {});
+  const beacon = maze.expedition.beacons[0];
+  view.reset(new Vector3().copy(topology.center(topology.start)).add(topology.center(beacon)).setLength(3.1));
+  const first = topology.solution.indexOf(beacon);
   expect(first).toBeGreaterThan(0);
   for (let i = 0; i <= first; i++) {
     // Project the next center from the player's viewpoint after Find me.
     await page.getByRole('button', { name: 'Find me' }).click();
-    camera.position.copy(topology.center(topology.solution[Math.max(0, i - 1)])).multiplyScalar(3.1);
-    camera.lookAt(0, 0, 0);
-    camera.updateMatrixWorld();
+    view.center(topology.center(topology.solution[Math.max(0, i - 1)]));
     const p = new Vector3().copy(topology.center(topology.solution[i])).project(camera);
     await page.mouse.click(x + (1 + p.x) * width / 2, y + (1 - p.y) * height / 2);
     await expect(canvas).toHaveAttribute('data-trace-length', String(i + 1));
