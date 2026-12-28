@@ -4,6 +4,7 @@
  */
 
 import { DIRECTIONS } from '../maze/grid.js';
+import { angularDistance, normalize3 } from '../maze/sphere-graph.js';
 import { curvyPoint } from '../pdf/drawers/organic-geometry.js';
 
 const GRID_DIRS = [
@@ -322,4 +323,41 @@ function angleNear(grid, ring, wedge, angle, tolerance) {
   const slack = tolerance * step;
   const rel = normAngle(angle - wedge * step);
   return rel <= step + slack || rel >= Math.PI * 2 - slack;
+}
+
+function sphereGraphOf(sphereMazeOrModel) {
+  if (!sphereMazeOrModel) return null;
+  if (sphereMazeOrModel.graph?.nodes) return sphereMazeOrModel.graph;
+  if (sphereMazeOrModel.maze?.graph?.nodes) return sphereMazeOrModel.maze.graph;
+  if (sphereMazeOrModel.topology?.graph?.nodes) return sphereMazeOrModel.topology.graph;
+  return null;
+}
+
+/**
+ * Nearest sphere cell for a 3D point. Uses angular distance on the unit sphere.
+ * Ties break to the lowest cell id.
+ *
+ * @param {{ x: number, y: number, z: number }} point3D
+ * @param {object} sphereMazeOrModel - Sphere maze, graph, or play model
+ * @returns {number|null} Cell id
+ */
+export function locateSphere(point3D, sphereMazeOrModel) {
+  const graph = sphereGraphOf(sphereMazeOrModel);
+  if (!graph || !point3D) return null;
+  const point = normalize3({
+    x: Number(point3D.x) || 0,
+    y: Number(point3D.y) || 0,
+    z: Number(point3D.z) || 0,
+  });
+
+  let bestId = null;
+  let bestAng = Infinity;
+  for (const node of graph.nodes) {
+    const ang = angularDistance(point, node);
+    if (ang < bestAng - 1e-15 || (Math.abs(ang - bestAng) <= 1e-15 && (bestId == null || node.id < bestId))) {
+      bestAng = ang;
+      bestId = node.id;
+    }
+  }
+  return bestId;
 }
