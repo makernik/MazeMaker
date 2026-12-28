@@ -4,7 +4,7 @@
  */
 
 import { clampPlayTolerance } from './tolerance.js';
-import { applyCell, createTrace, consumeSegment, hintKeys, isBranch } from './trace.js';
+import { stepTrace, createTrace, consumeSegment, hintKeys, isBranch } from './trace.js';
 import { buildPlayModel, buildView } from './model.js';
 import { locateSphere } from './locate.js';
 import { sampleSphereArc, unbranchedAdvance } from './sphere-controls.js';
@@ -43,11 +43,12 @@ export function setPlayLayout(state, layoutResult) {
  */
 export function addPointer(state, localPoint, phase) {
   if (state.trace.solved) return state;
-  const strokes = state.strokes.map((stroke) => stroke.slice());
+  const strokes = state.strokes.slice();
   let from = null;
   let bridge = false;
   if (phase === 'move' && strokes.length > 0) {
-    const last = strokes[strokes.length - 1];
+    const last = strokes[strokes.length - 1].slice();
+    strokes[strokes.length - 1] = last;
     from = last[last.length - 1] || null;
     last.push(localPoint);
     bridge = true;
@@ -120,8 +121,8 @@ export function currentHintKeys(state) {
 export function applySphereCell(state, cellId) {
   if (!state || state.trace.solved) return state;
   const key = cellId == null ? null : String(cellId);
-  const trace = applyCell(state.trace, state.topology.solution, state.topology.neighbors, key);
-  return { ...state, trace };
+  const trace = stepTrace(state.trace, state.topology, key);
+  return trace === state.trace ? state : { ...state, trace };
 }
 
 /**
