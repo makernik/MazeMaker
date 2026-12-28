@@ -178,6 +178,16 @@ export function squaresAdapter(maze) {
 }
 
 /**
+ * Sphere adapter. Same contract as organic: numeric cell ids and graph walls.
+ *
+ * @param {object} maze - Maze object with layout 'sphere', graph, startId, finishId
+ * @returns {object} Adapter
+ */
+export function sphereAdapter(maze) {
+  return organicAdapter(maze);
+}
+
+/**
  * Return the adapter for the given maze. Default layout is 'grid'.
  *
  * @param {object} mazeOrGrid - Full maze object (with layout, grid/graph/polarGrid, start/finish) or MazeGrid
@@ -192,6 +202,9 @@ export function getAdapterForMaze(mazeOrGrid) {
   }
   if (mazeOrGrid.layout === 'squares') {
     return squaresAdapter(mazeOrGrid);
+  }
+  if (mazeOrGrid.layout === 'sphere') {
+    return sphereAdapter(mazeOrGrid);
   }
   return gridAdapter(mazeOrGrid);
 }
