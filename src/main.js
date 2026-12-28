@@ -106,13 +106,26 @@ document.addEventListener('keydown', (e) => {
 function getFormValues() {
   const ageRangeEl = form && form.querySelector('input[name="age-range"]:checked');
   const mazeStyleEl = form && form.querySelector('input[name="maze-style"]:checked');
+  const wallStyleEl = form && form.querySelector('input[name="sphere-wall"]:checked');
   const themeEl = form && form.querySelector('input[name="theme"]:checked');
   return {
     ageRange: ageRangeEl ? ageRangeEl.value : null,
     mazeStyle: mazeStyleEl ? mazeStyleEl.value : null,
+    wallStyle: wallStyleEl ? wallStyleEl.value : 'jagged',
     theme: themeEl ? themeEl.value : null,
     quantity: quantitySlider ? parseInt(quantitySlider.value, 10) : 1,
   };
+}
+
+function syncSpherePrintChrome() {
+  const values = getFormValues();
+  const sphere = values.mazeStyle === 'sphere';
+  const wallFieldset = document.getElementById('sphere-wall-fieldset');
+  if (wallFieldset) wallFieldset.hidden = !sphere;
+  if (printOpen) {
+    printOpen.hidden = sphere;
+    printOpen.disabled = sphere;
+  }
 }
 
 /**
@@ -136,6 +149,8 @@ function updateDebugPanel(mazes, baseSeed) {
   } else if (maze.layout === 'squares') {
     const rooms = maze.roomsGrid?.roomCells?.size ?? 0;
     debugGridEl.textContent = `squares, ${maze.cols}×${maze.rows}, ${rooms} rooms`;
+  } else if (maze.layout === 'sphere') {
+    debugGridEl.textContent = `sphere, ${maze.graph.nodes.length} cells, ${maze.wallStyle}`;
   } else {
     debugGridEl.textContent = `${maze.cols} × ${maze.rows}`;
   }
@@ -185,6 +200,7 @@ function getPreviewSeed(values) {
 function updatePreviewCanvas() {
   if (!samplePreviewCanvas || playApi.isActive()) return;
   const values = getFormValues();
+  if (values.mazeStyle === 'sphere') return;
   const seed = getPreviewSeed(values);
   if (debugMode && debugPreviewSeedInput) {
     debugPreviewSeedInput.value = String(seed);
@@ -357,9 +373,10 @@ function applyLevelAndStyle(prefs) {
 
 form.addEventListener('change', (e) => {
   if (e.target.name === 'age-range') syncLevelCompact();
-  if (e.target.name === 'age-range' || e.target.name === 'maze-style') {
+  if (e.target.name === 'age-range' || e.target.name === 'maze-style' || e.target.name === 'sphere-wall') {
     const values = getFormValues();
     rememberLevelAndStyle(values);
+    syncSpherePrintChrome();
     playApi.onConfigChange(e.target.name === 'age-range' ? 'level' : 'style');
     if (!playApi.isActive()) updatePreviewCanvas();
   }
@@ -379,6 +396,10 @@ async function generateAndDownload(event) {
   event.preventDefault();
 
   const values = getFormValues();
+  if (values.mazeStyle === 'sphere') {
+    setStatus('Sphere mazes are play-only.', 'error');
+    return;
+  }
   console.log('Generate clicked with values:', values);
 
   setStatus('Generating mazes...');
@@ -546,6 +567,7 @@ const printClose = document.getElementById('print-close');
 if (printForm) printForm.addEventListener('submit', generateAndDownload);
 if (printOpen && printSheet) {
   printOpen.addEventListener('click', () => {
+    if (getFormValues().mazeStyle === 'sphere') return;
     printSheet.showModal();
   });
 }
@@ -562,6 +584,7 @@ if (printSheet) {
 applyLevelAndStyle(loadPlayPreferences(window.localStorage));
 initDebugFromUrl();
 syncMazeStyleVisibility();
+syncSpherePrintChrome();
 playApi = initPlay({
   getFormValues,
   redrawPreview: updatePreviewCanvas,
