@@ -7,7 +7,7 @@ import { generateMaze } from '../maze/generator.js';
 import { generateOrganicMaze } from '../maze/organic-generator.js';
 import { generatePolarMaze } from '../maze/polarGenerator.js';
 import { generateSquaresMaze } from '../maze/rooms-generator.js';
-import { generateSphereMaze } from '../maze/sphere-generator.js';
+import { generateSphereMaze, restyleSphereMaze } from '../maze/sphere-generator.js';
 import { getLayoutForMaze } from '../pdf/layout.js';
 import { getDrawer, getDrawerKey } from '../pdf/drawers/index.js';
 import { createCanvasBackend } from '../pdf/drawers/draw-backend.js';
@@ -63,6 +63,7 @@ export function initPlay(options) {
   let failures = 0;
   let sphereView = null;
   let sphereLoad = null;
+  let generation = 0;
   let sphereMode = 'auto';
 
   function toleranceFor(ageRange) {
@@ -100,6 +101,7 @@ export function initPlay(options) {
       printOpen.hidden = sphere;
       printOpen.disabled = sphere;
     }
+    toleranceInput.closest('.play-advanced').hidden = sphere;
     canvas.hidden = sphere;
     if (sphereStage) sphereStage.hidden = !sphere;
     surface.classList.toggle('sphere-play', sphere);
@@ -129,7 +131,10 @@ export function initPlay(options) {
         },
       }));
     }
-    sphereView = await sphereLoad;
+    const pending = sphereLoad;
+    const view = await pending;
+    if (pending !== sphereLoad) return null;
+    sphereView = view;
     sphereView.setPointerMode(sphereMode);
     return sphereView;
   }
@@ -138,6 +143,8 @@ export function initPlay(options) {
     if (sphereView) {
       sphereView.dispose();
       sphereView = null;
+    } else if (sphereLoad) {
+      sphereLoad.then(view => view.dispose(), () => {});
     }
     sphereLoad = null;
   }
@@ -187,7 +194,6 @@ export function initPlay(options) {
     syncSphereChrome();
     if (state.maze.layout === 'sphere') {
       if (sphereView) {
-        sphereView.setMaze(state.maze);
         sphereView.setPlayState(state);
         sphereView.resize();
       }
@@ -280,16 +286,22 @@ export function initPlay(options) {
       return;
     }
     const seed = plan.seed;
+    const ticket = ++generation;
     try {
-      const maze = generatePlayMaze(values, seed);
+      const restyle = reason === 'wall' && !state?.trace.solved && state?.maze.layout === 'sphere' && state.maze.ageRange === values.ageRange;
+      const maze = restyle
+        ? restyleSphereMaze(state.maze, values.wallStyle)
+        : generatePlayMaze(values, seed);
       if (maze.layout === 'sphere') {
-        state = createPlayState(maze, {}, toleranceFor(values.ageRange));
+        state = restyle
+          ? { ...state, maze, topology: { ...state.topology, maze } }
+          : createPlayState(maze, {}, toleranceFor(values.ageRange));
         configKey = plan.key;
         failures = 0;
-        if (noteSeed) noteSeed(seed);
+        if (noteSeed) noteSeed(maze.seed);
         setPlayStatus('Draw from Start to Finish.');
         const view = await ensureSphereView();
-        view.setMaze(maze);
+        if (!view || ticket !== generation || !active) return;
         view.setPlayState(state);
         view.resize();
         return;
@@ -304,6 +316,8 @@ export function initPlay(options) {
       setPlayStatus('Draw from Start to Finish.');
       render();
     } catch (error) {
+      if (ticket !== generation || !active) return;
+      if (!sphereView) sphereLoad = null;
       fail(error);
     }
   }

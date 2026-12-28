@@ -3,13 +3,14 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { generateSphereMaze } from '../src/maze/sphere-generator.js';
+import { generateSphereMaze, restyleSphereMaze } from '../src/maze/sphere-generator.js';
 import { createPlayState, applySphereCell, tapSphereCell, traceSpherePoint, clearPath } from '../src/play/session.js';
 import {
   isInSphereRim,
   isNearTraceTip,
   sampleSphereArc,
   shouldDrawPointer,
+  surfacePath,
   unbranchedAdvance,
 } from '../src/play/sphere-controls.js';
 import { playConfigKey } from '../src/play/config.js';
@@ -164,4 +165,28 @@ describe('sphere preferences and config', () => {
     expect(playConfigKey('4-5', 'sphere', 'curved')).toBe('4-5|sphere|curved');
     expect(playConfigKey('4-5', 'classic')).toBe('4-5|classic');
   });
+});
+
+it('restyles the same board without moving the endpoints or touching passages', () => {
+  const maze = playSphere(11).maze;
+  const curved = restyleSphereMaze(maze, 'curved');
+  expect(curved.graph).toBe(maze.graph);
+  expect(curved.startId).toBe(maze.startId);
+  expect(curved.finishId).toBe(maze.finishId);
+  expect(curved.polylines).toEqual(playSphere(11, 'curved').maze.polylines);
+  expect(restyleSphereMaze(curved, 'jagged').polylines).toEqual(maze.polylines);
+});
+
+it.each([3, 4, 5, 6])('keeps the entire lifted trace outside the globe at frequency %i', frequency => {
+  const {graph} = generateSphereMaze({frequency,seed:11});
+  let min = Infinity;
+  for (const a of graph.nodes) for (const b of a.neighbors) {
+    if (a.id >= b || graph.hasWall(a.id,b)) continue;
+    const points = surfacePath([a, graph.getNode(b)]);
+    for (let i = 1; i < points.length; i++) {
+      const p = points[i - 1], q = points[i];
+      min = Math.min(min, Math.hypot(p.x+q.x, p.y+q.y, p.z+q.z) * 1.008 / 2);
+    }
+  }
+  expect(min).toBeGreaterThan(1);
 });

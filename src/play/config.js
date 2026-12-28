@@ -35,6 +35,6 @@ export function playSessionPlan(request) {
   return {
     key,
     regenerate,
-    seed: regenerate ? request.rollSeed() : request.currentSeed,
+    seed: regenerate && request.reason !== 'wall' ? request.rollSeed() : request.currentSeed,
   };
 }

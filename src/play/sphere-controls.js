@@ -119,3 +119,14 @@ export function shouldDrawPointer(input) {
   if (input.mode === 'draw') return true;
   return Boolean(input.nearTip);
 }
+
+// Resample the polyline before lifting it above the surface. Chords between
+// adjacent centers on a coarse sphere otherwise cut through the globe.
+export function surfacePath(points) {
+  if (points.length < 2) return points;
+  const result = [points[0]];
+  for (let i = 1; i < points.length; i++) {
+    result.push(...sampleSphereArc(points[i - 1], points[i]));
+  }
+  return result;
+}

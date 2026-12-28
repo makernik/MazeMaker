@@ -92,3 +92,23 @@ test.describe('Sphere play mode', () => {
     await expect(page.locator('#sphere-canvas')).toHaveCount(0);
   });
 });
+
+test('wall appearance keeps a trace and a smaller board clears it atomically', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', error => errors.push(String(error)));
+  page.on('console', msg => { if (msg.type() === 'error') errors.push(msg.text()); });
+  await page.goto('/');
+  await page.locator('input[name="age-range"][value="6-8"]').click();
+  await page.getByRole('radio', { name: 'Sphere' }).click();
+  const canvas = page.locator('#sphere-canvas');
+  await expect(canvas).toHaveAttribute('data-sphere-ready','true');
+  const [x,y] = await canvas.evaluate(el => [+el.dataset.startX, +el.dataset.startY]);
+  await page.mouse.click(x,y);
+  await expect(canvas).toHaveAttribute('data-trace-length','1');
+  await page.locator('input[name="sphere-wall"][value="curved"]').click();
+  await expect(canvas).toHaveAttribute('data-trace-length','1');
+  await page.locator('input[name="age-range"][value="4-5"]').click();
+  await expect(canvas).toHaveAttribute('data-trace-length','0');
+  await expect(page.locator('#play-status')).not.toContainText('failed');
+  expect(errors).toEqual([]);
+});

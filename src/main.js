@@ -377,7 +377,7 @@ form.addEventListener('change', (e) => {
     const values = getFormValues();
     rememberLevelAndStyle(values);
     syncSpherePrintChrome();
-    playApi.onConfigChange(e.target.name === 'age-range' ? 'level' : 'style');
+    playApi.onConfigChange(e.target.name === 'age-range' ? 'level' : e.target.name === 'sphere-wall' ? 'wall' : 'style');
     if (!playApi.isActive()) updatePreviewCanvas();
   }
 });
