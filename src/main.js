@@ -32,6 +32,14 @@ let playApi = {
   },
 };
 
+// Some file viewers and private browsing modes block even reading the storage property.
+let preferenceStore;
+try {
+  preferenceStore = window.localStorage;
+} catch {
+  preferenceStore = null;
+}
+
 // DOM elements
 const form = document.getElementById('maze-form');
 const quantitySlider = document.getElementById('quantity');
@@ -357,7 +365,7 @@ syncLevelCompact();
 
 function rememberLevelAndStyle(values) {
   try {
-    savePlayPreferences(window.localStorage, {
+    savePlayPreferences(preferenceStore, {
       ageRange: values.ageRange,
       mazeStyle: values.mazeStyle,
     });
@@ -591,7 +599,7 @@ if (printSheet) {
 }
 
 // Initialize: remembered level and style, then the playable maze.
-applyLevelAndStyle(loadPlayPreferences(window.localStorage));
+applyLevelAndStyle(loadPlayPreferences(preferenceStore));
 initDebugFromUrl();
 syncMazeStyleVisibility();
 syncSpherePrintChrome();

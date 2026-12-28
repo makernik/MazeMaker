@@ -7,10 +7,10 @@ isProject: false
 
 # Plan for MazeMaker
 
-**Status:** executing
+**Status:** done
 **Last updated:** 2026-12-28
 **Owner:** Codex
-**Related:** D-030 through D-034, based on 63e260d
+**Related:** D-030 through D-035, based on 63e260d
 
 ## Scope
 
@@ -49,3 +49,4 @@ The original v0 constraints describe traditional mazes. Keep those defaults in p
 - C4a complete. All 18 bridge and pack tests passed. Checked a six-page sample at Medium, revised the bridge corners and kept a visible tip on the legal lane. Road trip mix is optional under D-033.
 - C4b complete. All 21 route and Sphere play tests passed. At each supported frequency, removing the new passage exactly recovered the original tree. A side loop alone cannot meet the required distance change.
 - C5 complete. The suite passed 360 unit tests. All 11 Chromium tests passed with software WebGL, including a first beacon, wall restyle, reset and a phone-size mixed download. All 400 full walks in `node scripts/check-expedition.mjs` finished safely. An additional Chromium solve took 76 moves on seed -1154427622. Desktop and narrow screen inspection led to a full-width progress strip, visible end arrows and a smaller level selector. No physical phone or printer was used.
+- C6 complete locally. The 106 fast checks, web build and portable build passed. Reviewed all six Medium print pages. A separate 390px touch emulation opened the single file with storage and networking disabled, recorded a move on Sphere and downloaded ten mixed pages without requests to a server. Keep the Vite chunk size warning in view for web delivery.
