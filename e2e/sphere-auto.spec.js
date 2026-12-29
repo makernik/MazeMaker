@@ -92,3 +92,42 @@ test('Auto accepts a deliberate backtrack and keeps the canvas fixed when a hint
   await page.getByRole('button', { name: 'Hint' }).tap();
   expect((await canvas.boundingBox()).y).toBeCloseTo(before.y, 1);
 });
+
+test('a hint that wraps around the globe stays inside the visible rim', async ({ page }) => {
+  const { canvas, touch, centers } = await openReproduction(page);
+  await page.locator('input[name="sphere-wall"][value="curved"]').tap();
+  await page.locator('#sphere-mode-toggle').tap(); // Draw keeps the original view on lift.
+  await touch('touchStart', centers[0]);
+  for (const point of centers.slice(1)) await touch('touchMove', point);
+  await touch('touchEnd');
+  await expect(canvas).toHaveAttribute('data-trace-length', '4');
+
+  // Showing Hint centers the camera. Compare the WebGL frames with
+  // the hint on and then off, so only the dashes change.
+  const { changed, outside } = await canvas.evaluate(async el => {
+    const { width, height } = el;
+    const ctx = new OffscreenCanvas(width, height).getContext('2d');
+    const toggleHint = async () => {
+      document.querySelector('#play-hint').click();
+      await new Promise(requestAnimationFrame);
+      ctx.drawImage(el, 0, 0);
+      return ctx.getImageData(0, 0, width, height).data;
+    };
+    const a = await toggleHint();
+    const b = await toggleHint();
+    const focal = Math.min(width, height) / (2 * Math.tan(21 * Math.PI / 180));
+    const radius = focal / Math.sqrt(3.1 ** 2 + 0.18 ** 2 - 1);
+    let changed = 0;
+    let outside = 0;
+    for (let i = 0; i < a.length; i += 4) {
+      if (Math.abs(a[i] - b[i]) < 20) continue;
+      const x = (i / 4) % width + 0.5 - width / 2;
+      const y = Math.floor(i / 4 / width) + 0.5 - height / 2;
+      changed++;
+      if (Math.hypot(x, y) > radius + 1) outside++;
+    }
+    return { changed, outside };
+  });
+  expect(changed).toBeGreaterThan(100);
+  expect(outside).toBe(0);
+});

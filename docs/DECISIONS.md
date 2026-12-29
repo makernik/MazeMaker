@@ -4,6 +4,12 @@ Architectural and design decisions for the Printable Maze Generator.
 
 ---
 
+## D-037 — Continuous Sphere walls and surface strokes (2026-12-29)
+
+Independent bows left sharp corners between neighboring Curved walls. Round a corner only where exactly two walls meet. Both halves use the same quadratic curve through the neighboring edge midpoints. Keep wall tips and three-way junctions fixed. Preserve the same seeded passages and movement in both styles.
+
+The previous stroke widened in screen space after projection. The centerline cleared the globe, but the width could clip into the surface or stay visible past the horizon. Project both sides of each stroke onto the sphere, with outward-facing triangles and a small separation between layers. Walls, explored passages, the active or solved path and dashed hints turn out of view with the globe. Their apparent width follows perspective and zoom.
+
 ## D-036 — Move the globe between strokes (2026-12-28)
 
 The phone test found reversed drags after a few moves. The old rim handler turned the camera for every pointer sample, even when the marker was stuck at a wall. It also changed the up vector while OrbitControls kept its original polar axis. The resulting motion depended on event frequency and could reverse across a pole.

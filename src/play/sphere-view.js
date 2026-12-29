@@ -4,13 +4,13 @@
  */
 
 import { createSphereCamera } from './sphere-camera.js';
+import { INK, passageStrips, sphereInkGeometry } from './sphere-ink.js';
 import { locateSphere } from './locate.js';
 import { currentHintKeys } from './session.js';
 import {
   isInSphereRim,
   isNearTraceTip,
   shouldDrawPointer,
-  surfacePath,
 } from './sphere-controls.js';
 
 const SPHERE_COLOR = 0xe9e4da;
@@ -18,8 +18,6 @@ const WALL_COLOR = 0x192a3a;
 const TRACE_COLOR = 0x9b6347;
 const SOLVED_COLOR = 0x2e6a57;
 const HINT_COLOR = 0x41464a;
-const WALL_RADIUS = 1.004;
-const TRACE_RADIUS = 1.008;
 const PIN_RADIUS = 1.03;
 
 /**
@@ -32,12 +30,6 @@ const PIN_RADIUS = 1.03;
  */
 export async function createSphereView(container, handlers = {}) {
   const THREE = await import('three');
-  const { Line2 } = await import('three/addons/lines/Line2.js');
-  const { LineMaterial } = await import('three/addons/lines/LineMaterial.js');
-  const { LineGeometry } = await import('three/addons/lines/LineGeometry.js');
-
-  const { LineSegments2 } = await import('three/addons/lines/LineSegments2.js');
-  const { LineSegmentsGeometry } = await import('three/addons/lines/LineSegmentsGeometry.js');
   const canvas = document.createElement('canvas');
   canvas.id = 'sphere-canvas';
   canvas.className = 'sphere-canvas';
@@ -98,31 +90,14 @@ export async function createSphereView(container, handlers = {}) {
   let gesture = null;
   const pointers = new Map();
 
-  const wallMaterial = new LineMaterial({
-    color: WALL_COLOR,
-    linewidth: 2.6,
-    worldUnits: false,
-    dashed: false,
-  });
-  const traceMaterial = new LineMaterial({
-    color: TRACE_COLOR,
-    linewidth: 4.2,
-    worldUnits: false,
-  });
-  const solvedMaterial = new LineMaterial({
-    color: SOLVED_COLOR,
-    linewidth: 4.4,
-    worldUnits: false,
-  });
-  const historyMaterial = new LineMaterial({ color: 0x458581, linewidth: 3.3 });
-  const hintMaterial = new LineMaterial({
-    color: HINT_COLOR,
-    linewidth: 2.4,
-    worldUnits: false,
-    dashed: true,
-    dashSize: 0.045,
-    gapSize: 0.03,
-  });
+  const ink = {
+    wall: new THREE.MeshBasicMaterial({ color: WALL_COLOR }),
+    history: new THREE.MeshBasicMaterial({ color: 0x458581 }),
+    trace: new THREE.MeshBasicMaterial({ color: TRACE_COLOR }),
+    solved: new THREE.MeshBasicMaterial({ color: SOLVED_COLOR }),
+    hint: new THREE.MeshBasicMaterial({ color: HINT_COLOR }),
+  };
+  const sharedMaterials = new Set(Object.values(ink));
 
   function size() {
     const rect = container.getBoundingClientRect();
@@ -134,11 +109,6 @@ export async function createSphereView(container, handlers = {}) {
     camera.aspect = width / height;
     camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(21)) / Math.min(1, camera.aspect)));
     camera.updateProjectionMatrix();
-    wallMaterial.resolution.set(width * dpr, height * dpr);
-    traceMaterial.resolution.set(width * dpr, height * dpr);
-    solvedMaterial.resolution.set(width * dpr, height * dpr);
-    historyMaterial.resolution.set(width * dpr, height * dpr);
-    hintMaterial.resolution.set(width * dpr, height * dpr);
     canvas.style.width = `${width}px`;
     canvas.style.height = `${height}px`;
     requestFrame();
@@ -148,7 +118,7 @@ export async function createSphereView(container, handlers = {}) {
   function disposeObject(object) {
     object.traverse((child) => {
       child.geometry?.dispose();
-      if (child.isMesh && !child.isLineSegments2) child.material?.dispose();
+      if (child.isMesh && !sharedMaterials.has(child.material)) child.material?.dispose();
     });
   }
 
@@ -160,37 +130,14 @@ export async function createSphereView(container, handlers = {}) {
     }
   }
 
-  function scaledPoints(points, radius) {
-    const out = [];
-    for (let i = 0; i < points.length; i++) {
-      const p = points[i];
-      out.push(p.x * radius, p.y * radius, p.z * radius);
-    }
-    return out;
-  }
-
-  function makeLine(points, radius, material) {
-    if (!points || points.length < 2) return null;
-    const geometry = new LineGeometry();
-    geometry.setPositions(scaledPoints(points, radius));
-    const line = new Line2(geometry, material);
-    line.computeLineDistances();
-    return line;
+  function drawInk(group, layer, strips) {
+    if (!strips.length) return;
+    group.add(new THREE.Mesh(sphereInkGeometry(strips, INK[layer]), ink[layer]));
   }
 
   function rebuildWalls() {
     clearGroup(wallGroup);
-    if (!maze) return;
-    // Each wall is a separate polyline. Batch disjoint pairs in one draw call.
-    const segments = [];
-    for (const { points } of maze.polylines) {
-      for (let i = 1; i < points.length; i++) {
-        segments.push(...scaledPoints([points[i - 1], points[i]], WALL_RADIUS));
-      }
-    }
-    const geometry = new LineSegmentsGeometry();
-    geometry.setPositions(segments);
-    wallGroup.add(new LineSegments2(geometry, wallMaterial));
+    if (maze) drawInk(wallGroup, 'wall', maze.polylines.map(line => line.points));
   }
 
   function pinMesh(node, color) {
@@ -261,33 +208,17 @@ export async function createSphereView(container, handlers = {}) {
     }
   }
 
-  function tracePoints() {
-    if (!playState?.trace?.stack?.length) return [];
-    return playState.trace.stack.map((key) => {
-      const node = maze.graph.getNode(Number(key));
-      return { x: node.x, y: node.y, z: node.z };
-    });
-  }
-
   function drawHistory() {
-    const segments = [];
-    for (const edge of playState.exploration.passages) {
-      const points = surfacePath(edge.split('|').map(playState.topology.center));
-      for (let i = 1; i < points.length; i++) {
-        segments.push(...scaledPoints([points[i - 1], points[i]], TRACE_RADIUS - 0.003));
-      }
-    }
-    if (!segments.length) return;
-    const geometry = new LineSegmentsGeometry();
-    geometry.setPositions(segments);
-    traceGroup.add(new LineSegments2(geometry, historyMaterial));
+    const strips = Array.from(playState.exploration.passages, edge =>
+      edge.split('|').map(playState.topology.center));
+    drawInk(traceGroup, 'history', strips);
   }
 
   function rebuildTrace() {
     clearGroup(traceGroup);
     clearGroup(hintGroup);
     if (!maze || !playState) return;
-    const points = tracePoints();
+    const points = playState.trace.stack.map(playState.topology.center);
     if (playState.exploration) drawHistory();
     if (points.length > 0) {
       const marker = new THREE.Mesh(
@@ -306,20 +237,11 @@ export async function createSphereView(container, handlers = {}) {
       ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), marker.position.clone().normalize());
       traceGroup.add(ring);
     }
-    if (points.length > 1) {
-      const material = playState.trace.solved ? solvedMaterial : traceMaterial;
-      const line = makeLine(surfacePath(points), TRACE_RADIUS, material);
-      if (line) traceGroup.add(line);
-    }
+    drawInk(traceGroup, playState.trace.solved ? 'solved' : 'trace', passageStrips(points));
 
     if (playState.hintVisible && !playState.trace.solved) {
-      const keys = currentHintKeys(playState);
-      const hintPts = keys.map((key) => {
-        const node = maze.graph.getNode(Number(key));
-        return { x: node.x, y: node.y, z: node.z };
-      });
-      const hint = makeLine(surfacePath(hintPts), TRACE_RADIUS + 0.005, hintMaterial);
-      if (hint) hintGroup.add(hint);
+      const hints = currentHintKeys(playState).map(playState.topology.center);
+      drawInk(hintGroup, 'hint', passageStrips(hints, INK.hint.dashed));
     }
   }
 
@@ -551,7 +473,7 @@ export async function createSphereView(container, handlers = {}) {
         navigation.reset(eye);
         scene.background = next ? null : new THREE.Color(SPHERE_COLOR);
         renderer.setClearColor(next ? 0x000000 : SPHERE_COLOR, next ? 0 : 1);
-        hintMaterial.color.setHex(next ? 0x164bac : HINT_COLOR);
+        ink.hint.color.setHex(next ? 0x164bac : HINT_COLOR);
         canvas.setAttribute('aria-label', next
           ? 'Sphere expedition. Collect three gold beacons, avoid the red cross and reach the green pin.'
           : 'Sphere maze. Draw a path from Start to Finish.');
@@ -593,11 +515,7 @@ export async function createSphereView(container, handlers = {}) {
       clearGroup(pinGroup);
       globe.geometry.dispose();
       globe.material.dispose();
-      wallMaterial.dispose();
-      traceMaterial.dispose();
-      solvedMaterial.dispose();
-      historyMaterial.dispose();
-      hintMaterial.dispose();
+      for (const material of sharedMaterials) material.dispose();
       renderer.dispose();
       canvas.remove();
     },
