@@ -31,7 +31,7 @@ Run `npm run build:offline`, then open `dist-offline/MazeMaker.html` in a browse
 | `npm run test` | Run unit tests (Vitest) |
 | `npm run test:graphs` | Fast checks for passages, gameplay and printable packets |
 | `node scripts/check-squares.mjs` | Check 3,500 room layouts across seven levels |
-| `node scripts/check-expedition.mjs` | Complete 400 seeded expeditions using only legal, safe moves |
+| `node scripts/check-expedition.mjs` | Compare difficulty across seven levels and complete 700 seeded expeditions using safe moves |
 | `npm run test:watch` | Unit tests in watch mode |
 | `npm run test:e2e` | E2E smoke tests (Playwright; starts dev server). First time: `npx playwright install chromium` |
 
@@ -40,12 +40,15 @@ Run `npm run build:offline`, then open `dist-offline/MazeMaker.html` in a browse
 - Play starts on Easy and Classic. Changing the level or style generates a new board. **Start over** clears the current attempt and **New maze** changes the seed.
 - **Bridges** has two straight lanes at each crossing. Go horizontally over the deck or vertically beneath it. The blue line follows legal moves. You can pause or back up on either lane.
 - **Print** makes a black-and-white US Letter packet of 1–10 puzzles, one per page. Keep the current maze on page one without the ink or hints. Select **Road trip mix** to cycle through Classic, Bridges, Circular, Squares, Jagged and Curvy beginning with your selected style. Use six pages for one of each. Every printable maze has one solution.
-- **Sphere** requires WebGL 2 and is play-only. Start at the navy pin and reach the green pin. In **Auto**, draw from your current spot or tap along a corridor. Lift near the edge to bring the path back to center. Drag elsewhere to spin, pinch to zoom, and use **Find me** to recenter. Tap **Auto** to cycle through Draw and Spin for manual control. Changing the wall appearance preserves the board and your progress.
+- **Sphere** requires WebGL 2 and is play-only. Start at the navy pin and reach the green pin. In **Auto**, draw from your current spot or tap along a corridor. Lift near the edge to bring the path back to center. Drag elsewhere to spin, pinch to zoom, and use **Find me** to recenter. Tap **Auto** to cycle through Draw and Spin for manual control.
+- **Sphere options** let you compare styles on the same board. **Curved** rounds the walls, trail and hints. Turn **Raised** off for a flat finish without shadows. Both controls preserve your position and camera angle. When the goal is out of sight, a marker points toward the green pin or the next gold beacon. Use **Hint** for a route through the corridors.
 - **Expedition** adds a second route and three gold beacons. Collect them in any order before reaching the green pin. The copper path shows your current route. Teal marks explored passages. A single red cross returns you to your most recent beacon or Start, then disarms. **Hint** guides you toward an unlit beacon or the finish, avoiding the active trap. **Start over** resets the map, beacons and trap.
 
 ## Development notes
 
-See decisions D-030 through D-035 in [the decision log](docs/DECISIONS.md). Generation, validation, hints and movement share the passage graph in `src/maze/passages.js`. A physical location can represent multiple cells, as on a bridge. Every move must follow an open passage. The recommended solution is a hint, and any legal arrival that meets the objectives wins. The repaired Squares generator can produce different boards for older seeds.
+See decisions D-030 through D-039 in [the decision log](docs/DECISIONS.md). Generation, validation, hints and movement share the passage graph in `src/maze/passages.js`. A physical location can represent multiple cells, as on a bridge. Every move must follow an open passage. The recommended solution is a hint, and any legal arrival that meets the objectives wins. The repaired Squares generator can produce different boards for older seeds.
+
+Sphere uses four board sizes. Intro, Challenging and Epic Adventure now select among five seeded trees using solution length, wrong turns and dead-end depth. Those three levels can produce different boards for older seeds. The score describes the standard maze before Expedition adds a shortcut. Two levels can still pick the same board for a particular seed.
 
 ## Debug Mode
 

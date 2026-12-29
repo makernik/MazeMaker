@@ -7,7 +7,7 @@ import { beginExploration, explore, objectivePath } from './exploration.js';
 import { clampPlayTolerance } from './tolerance.js';
 import { stepTrace, createTrace, consumeSegment, hintKeys, isBranch } from './trace.js';
 import { buildPlayModel, buildView } from './model.js';
-import { locateSphere } from './locate.js';
+import { pickSphereCell } from './sphere-hit.js';
 import { sampleSphereArc, unbranchedAdvance } from './sphere-controls.js';
 
 /**
@@ -141,7 +141,7 @@ export function applySphereCell(state, cellId) {
  */
 export function traceSpherePoint(state, point3) {
   if (!state || state.trace.solved || !point3) return state;
-  const cellId = locateSphere(point3, state.maze);
+  const cellId = pickSphereCell(point3, state.maze);
   return applySphereCell(state, cellId);
 }
 

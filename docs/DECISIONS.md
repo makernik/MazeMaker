@@ -4,6 +4,16 @@ Architectural and design decisions for the Printable Maze Generator.
 
 ---
 
+## D-039 — Sphere difficulty at shared densities (2026-12-29)
+
+Keep all four cell counts. Measure the original single-route tree by the length of the solution, how many wrong branches lead off it and how deep they go. At shared densities rank a fixed sample that includes the previous seeded tree. Prefer the lowest score for Intro and higher scores for Challenging and Epic. Keep the original Easy, Medium, Hard and Difficult boards. Some older seeds on the three adjusted levels will change. Select the tree before adding Expedition so removing its shortcut still recovers the standard puzzle. Calibrate by distribution and playtesting. A score cannot predict every player's experience.
+
+## D-038 — Sphere play and wall relief (2026-12-29)
+
+Round the displayed route only in Curved mode. Use the rendered wall boundaries and shared open edges for touch. The passage graph remains authoritative. Let players switch between raised and flat walls mid-game without remembering that preference. Keep the globe and the wall cross section separate. A future flat board could supply a constant surface normal. The raised version is the first view for this trial. Check its cost on a phone before release.
+
+A small marker at the edge points toward the finish or the next unlit beacon selected by the safe hint search. Hide it while the target is in view. It gives a bearing only. The Hint button still shows legal moves.
+
 ## D-037 — Continuous Sphere walls and surface strokes (2026-12-29)
 
 Independent bows left sharp corners between neighboring Curved walls. Round a corner only where exactly two walls meet. Both halves use the same quadratic curve through the neighboring edge midpoints. Keep wall tips and three-way junctions fixed. Preserve the same seeded passages and movement in both styles.

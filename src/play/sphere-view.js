@@ -3,9 +3,12 @@
  * which itself loads only after Sphere mode is selected.
  */
 
-import { createSphereCamera } from './sphere-camera.js';
+import { passageId } from '../maze/passages.js';
+import { createSphereCamera, goalBearing } from './sphere-camera.js';
+import { objectivePath } from './exploration.js';
+import { raisedWallGeometry } from './raised-walls.js';
 import { INK, passageStrips, sphereInkGeometry } from './sphere-ink.js';
-import { locateSphere } from './locate.js';
+import { pickSphereCell } from './sphere-hit.js';
 import { currentHintKeys } from './session.js';
 import {
   isInSphereRim,
@@ -19,6 +22,8 @@ const TRACE_COLOR = 0x9b6347;
 const SOLVED_COLOR = 0x2e6a57;
 const HINT_COLOR = 0x41464a;
 const PIN_RADIUS = 1.03;
+const PIN_HEAD = PIN_RADIUS + 0.078;
+const BADGE_RADIUS = 1.014;
 
 /**
  * @param {HTMLElement} container
@@ -42,7 +47,12 @@ export async function createSphereView(container, handlers = {}) {
     alpha: true,
     powerPreference: 'low-power',
   });
-  container.appendChild(canvas);
+  const bearing = document.createElement('span');
+  bearing.className = 'sphere-bearing';
+  bearing.setAttribute('role', 'img');
+  bearing.hidden = true;
+  container.append(canvas, bearing);
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.setClearColor(SPHERE_COLOR, 1);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
 
@@ -54,9 +64,15 @@ export async function createSphereView(container, handlers = {}) {
 
   const hemi = new THREE.HemisphereLight(0xfffaf2, 0xd8d0c4, 1.15);
   const key = new THREE.DirectionalLight(0xfff8ee, 1.35);
-  key.position.set(2.1, 2.8, 2.6);
+  key.position.set(-3, 4, 1);
+  key.shadow.mapSize.set(1024, 1024);
+  Object.assign(key.shadow.camera, { left: -1.1, right: 1.1, top: 1.1, bottom: -1.1, near: 2, far: 10 });
+  key.shadow.camera.updateProjectionMatrix();
+  key.shadow.bias = -0.00015;
+  key.shadow.radius = 2;
+  key.shadow.intensity = 0.55;
   const fill = new THREE.DirectionalLight(0xe9e4da, 0.55);
-  fill.position.set(-2.4, -0.6, 1.2);
+  fill.position.set(3, -1.5, 0);
   // Keep the illuminated face toward the viewer even at the far pole.
   camera.add(key, fill);
   scene.add(hemi, camera);
@@ -79,18 +95,24 @@ export async function createSphereView(container, handlers = {}) {
 
   const raycaster = new THREE.Raycaster();
   const pointerNdc = new THREE.Vector2();
+  const sphere = new THREE.Sphere(new THREE.Vector3(), 1);
   const hitPoint = new THREE.Vector3();
   const projected = new THREE.Vector3();
 
   let maze = null;
   let playState = null;
+  let goal = null;
   let frame = 0;
   let disposed = false;
+  let raised = false;
   let pointerMode = 'auto';
   let gesture = null;
   const pointers = new Map();
 
   const ink = {
+    relief: new THREE.MeshPhongMaterial({ color: 0x20374b, specular: 0x4f6375, shininess: 24 }),
+    groove: new THREE.MeshBasicMaterial({ color: 0x683921 }),
+    copper: new THREE.MeshPhongMaterial({ color: 0xcd7847, specular: 0xffc690, shininess: 32 }),
     wall: new THREE.MeshBasicMaterial({ color: WALL_COLOR }),
     history: new THREE.MeshBasicMaterial({ color: 0x458581 }),
     trace: new THREE.MeshBasicMaterial({ color: TRACE_COLOR }),
@@ -137,14 +159,37 @@ export async function createSphereView(container, handlers = {}) {
 
   function rebuildWalls() {
     clearGroup(wallGroup);
-    if (maze) drawInk(wallGroup, 'wall', maze.polylines.map(line => line.points));
+    if (!maze) return;
+    const paths = maze.polylines.map(line => line.points);
+    if (!raised) return drawInk(wallGroup, 'wall', paths);
+    const geometry = raisedWallGeometry(paths, point => point, {
+      width: INK.wall.width, height: 0.014, inset: 0.002,
+    });
+    const walls = new THREE.Mesh(geometry, ink.relief);
+    walls.castShadow = true;
+    wallGroup.add(walls);
+  }
+
+  function setRaised(enabled) {
+    canvas.dataset.raised = String(enabled);
+    if (raised === enabled) return;
+    raised = enabled;
+    renderer.shadowMap.enabled = key.castShadow = globe.receiveShadow = raised;
+    key.intensity = raised ? 2.3 : 1.35;
+    hemi.intensity = raised ? 0.86 : 1.15;
+    fill.intensity = raised ? 0.4 : 0.55;
+    globe.material.color.setHex(raised ? 0xf8f2e4 : SPHERE_COLOR);
+    globe.material.needsUpdate = true;
+    rebuildWalls();
+    rebuildTrace();
+    requestFrame();
   }
 
   function pinMesh(node, color) {
     const group = new THREE.Group();
     const normal = new THREE.Vector3(node.x, node.y, node.z).normalize();
     const stem = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.014, 0.018, 0.09, 10),
+      new THREE.CylinderGeometry(0.014, 0.018, 0.12, 10),
       new THREE.MeshLambertMaterial({ color }),
     );
     const head = new THREE.Mesh(
@@ -152,7 +197,7 @@ export async function createSphereView(container, handlers = {}) {
       new THREE.MeshLambertMaterial({ color }),
     );
     stem.position.copy(normal.clone().multiplyScalar(PIN_RADIUS + 0.028));
-    head.position.copy(normal.clone().multiplyScalar(PIN_RADIUS + 0.078));
+    head.position.copy(normal.clone().multiplyScalar(PIN_HEAD));
     stem.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), normal);
     group.add(stem, head);
     return group;
@@ -164,7 +209,7 @@ export async function createSphereView(container, handlers = {}) {
     const normal = new THREE.Vector3().copy(maze.graph.getNode(Number(id)));
     const group = new THREE.Group();
     const r = Math.min(0.063, maze.cellRadius * 0.49);
-    group.position.copy(normal).multiplyScalar(1.014);
+    group.position.copy(normal).multiplyScalar(BADGE_RADIUS);
     group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
     const part = (geometry, color, z = 0) => {
       const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color }));
@@ -209,8 +254,11 @@ export async function createSphereView(container, handlers = {}) {
   }
 
   function drawHistory() {
-    const strips = Array.from(playState.exploration.passages, edge =>
-      edge.split('|').map(playState.topology.center));
+    // A straight copy underneath a smoothed turn would show through.
+    const active = playState.trace.stack;
+    const history = new Set(playState.exploration.passages);
+    for (let i = 1; i < active.length; i++) history.delete(passageId(active[i - 1], active[i]));
+    const strips = Array.from(history, edge => edge.split('|').map(playState.topology.center));
     drawInk(traceGroup, 'history', strips);
   }
 
@@ -218,17 +266,26 @@ export async function createSphereView(container, handlers = {}) {
     clearGroup(traceGroup);
     clearGroup(hintGroup);
     if (!maze || !playState) return;
+    const seeking = playState.exploration && playState.exploration.found.size < maze.expedition.beacons.length;
+    const id = seeking ? objectivePath(playState).at(-1) : playState.topology.finish;
+    goal = id && !playState.trace.solved ? {
+      node: playState.topology.center(id), radius: seeking ? BADGE_RADIUS : PIN_HEAD,
+    } : null;
+    bearing.dataset.target = seeking ? 'beacon' : 'finish';
+    bearing.setAttribute('aria-label', seeking ? 'Direction to next beacon' : 'Direction to finish');
     const points = playState.trace.stack.map(playState.topology.center);
+    const round = maze.wallStyle === 'curved' ? maze.cellRadius : 0;
     if (playState.exploration) drawHistory();
     if (points.length > 0) {
+      const color = playState.trace.solved ? SOLVED_COLOR : TRACE_COLOR;
       const marker = new THREE.Mesh(
-        new THREE.SphereGeometry(0.028, 14, 10),
-        new THREE.MeshLambertMaterial({
-          color: playState.trace.solved ? SOLVED_COLOR : TRACE_COLOR,
-        }),
+        new THREE.SphereGeometry(raised ? 0.036 : 0.028, 32, 20),
+        raised ? new THREE.MeshPhongMaterial({ color, specular: 0xffebcb, shininess: 32 })
+          : new THREE.MeshLambertMaterial({ color }),
       );
+      marker.castShadow = raised;
       const p = points.at(-1);
-      marker.position.copy(p).multiplyScalar(1.024);
+      marker.position.copy(p).multiplyScalar(raised ? 1.035 : 1.024);
       traceGroup.add(marker);
       const radius = Math.min(0.077, maze.cellRadius * 0.7);
       const ring = new THREE.Mesh(new THREE.RingGeometry(radius * 0.83, radius, 36),
@@ -237,11 +294,17 @@ export async function createSphereView(container, handlers = {}) {
       ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), marker.position.clone().normalize());
       traceGroup.add(ring);
     }
-    drawInk(traceGroup, playState.trace.solved ? 'solved' : 'trace', passageStrips(points));
+    const trail = passageStrips(points, false, round);
+    if (raised && !playState.trace.solved) {
+      drawInk(traceGroup, 'groove', trail);
+      drawInk(traceGroup, 'copper', trail);
+    } else {
+      drawInk(traceGroup, playState.trace.solved ? 'solved' : 'trace', trail);
+    }
 
     if (playState.hintVisible && !playState.trace.solved) {
       const hints = currentHintKeys(playState).map(playState.topology.center);
-      drawInk(hintGroup, 'hint', passageStrips(hints, INK.hint.dashed));
+      drawInk(hintGroup, 'hint', passageStrips(hints, INK.hint.dashed, round));
     }
   }
 
@@ -285,9 +348,7 @@ export async function createSphereView(container, handlers = {}) {
     pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
     pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
     raycaster.setFromCamera(pointerNdc, camera);
-    const hits = raycaster.intersectObject(globe, false);
-    if (!hits.length) return null;
-    hitPoint.copy(hits[0].point).normalize();
+    if (!raycaster.ray.intersectSphere(sphere, hitPoint)) return null;
     return { x: hitPoint.x, y: hitPoint.y, z: hitPoint.z };
   }
 
@@ -335,11 +396,20 @@ export async function createSphereView(container, handlers = {}) {
     if (!disposed && !frame) frame = requestAnimationFrame(tick);
   }
 
+  function updateBearing() {
+    const mark = goal && goalBearing(camera, goal.node, goal.radius, canvas.offsetWidth, canvas.offsetHeight);
+    bearing.hidden = !mark;
+    if (!mark) return;
+    bearing.style.transform = `translate(${mark.x}px, ${mark.y}px) translate(-50%, -50%)`;
+    bearing.style.setProperty('--heading', `${mark.angle}rad`);
+  }
+
   function tick(now) {
     frame = 0;
     if (disposed) return;
     navigation.advance(now);
     renderer.render(scene, camera);
+    updateBearing();
     updateDataset();
   }
 
@@ -417,7 +487,7 @@ export async function createSphereView(container, handlers = {}) {
     const tap = !active.moved && performance.now() - active.time < 450;
     if (tap && pointerMode !== 'spin') {
       const hit = hitSphere(event.clientX, event.clientY);
-      if (hit) handlers.onTapCell?.(locateSphere(hit, maze));
+      if (hit) handlers.onTapCell?.(pickSphereCell(hit, maze));
     }
     // Follow only a legal advance, never a spin, blocked stroke or pinch.
     if (pointerMode === 'auto' && (active.draw || tap) &&
@@ -448,6 +518,7 @@ export async function createSphereView(container, handlers = {}) {
 
   return {
     canvas,
+    setRaised,
     recenter,
     setPlayState(nextState) {
       const newBoard = maze?.graph !== nextState.maze.graph;
@@ -513,10 +584,12 @@ export async function createSphereView(container, handlers = {}) {
       clearGroup(traceGroup);
       clearGroup(hintGroup);
       clearGroup(pinGroup);
+      key.shadow.dispose();
       globe.geometry.dispose();
       globe.material.dispose();
       for (const material of sharedMaterials) material.dispose();
       renderer.dispose();
+      bearing.remove();
       canvas.remove();
     },
   };

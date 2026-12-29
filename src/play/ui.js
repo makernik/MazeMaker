@@ -44,6 +44,7 @@ export function initPlay(options) {
   const coverage = document.getElementById('map-coverage');
   const trap = document.getElementById('trap-state');
   const sphereModeToggle = document.getElementById('sphere-mode-toggle');
+  const raisedWalls = document.getElementById('sphere-raised');
   const sphereWallFieldset = document.getElementById('sphere-wall-fieldset');
   const printOpen = document.getElementById('print-open');
   const stage = document.getElementById('play-stage');
@@ -162,11 +163,8 @@ export function initPlay(options) {
     canvas.hidden = sphere;
     if (sphereStage) sphereStage.hidden = !sphere;
     surface.classList.toggle('sphere-play', sphere);
-    if (sphere) {
-      const rect = stage.getBoundingClientRect();
-      const side = Math.max(240, Math.round(Math.min(rect.width || 560, narrowQuery.matches ? (rect.width || 360) : (rect.height || 640))));
-      if (narrowQuery.matches) stage.style.height = `${side}px`;
-    }
+    // Clear the previous 2D fit. CSS keeps the phone globe square through resizes.
+    if (sphere) stage.style.height = '';
   }
 
   async function ensureSphereView() {
@@ -188,6 +186,7 @@ export function initPlay(options) {
     const view = await pending;
     if (pending !== sphereLoad) return null;
     sphereView = view;
+    sphereView.setRaised(raisedWalls.checked);
     sphereView.setPointerMode(sphereMode);
     return sphereView;
   }
@@ -490,6 +489,8 @@ export function initPlay(options) {
     }
     maybeSolved();
   });
+
+  raisedWalls.addEventListener('change', () => sphereView?.setRaised(raisedWalls.checked));
 
   hintBtn.addEventListener('click', () => {
     if (!active || !state || celebrating) return;
