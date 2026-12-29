@@ -29,7 +29,7 @@ jobs:
       - name: Check out the phone preview from PR 18
         uses: actions/checkout@v4
         with:
-          ref: b1b4a136a1adab4f7bdfbebc52d5bf73e4ec0d97
+          ref: 351a5ab649dfac2b51401605cef6003bfcf6dcbf
           path: phone-preview
           persist-credentials: false
       - name: Add the phone preview at /test/
