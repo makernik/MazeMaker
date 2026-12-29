@@ -4,10 +4,14 @@
 
 import { PerspectiveCamera, Triangle, Vector3 } from 'three';
 import { INK, passageStrips, sphereInkGeometry } from '../src/play/sphere-ink.js';
-import { createSphereCamera } from '../src/play/sphere-camera.js';
+import { createSphereCamera, goalBearing } from '../src/play/sphere-camera.js';
+import { raisedWallGeometry } from '../src/play/raised-walls.js';
+import { pickSphereCell } from '../src/play/sphere-hit.js';
+import { locateSphere } from '../src/play/locate.js';
 import { describe, it, expect } from 'vitest';
+import { angularDistance, slerp3 } from '../src/maze/sphere-graph.js';
 import { generateSphereMaze, restyleSphereMaze, sphereEdgeKey } from '../src/maze/sphere-generator.js';
-import { createPlayState, applySphereCell, tapSphereCell, traceSpherePoint, clearPath } from '../src/play/session.js';
+import { createPlayState, applySphereCell, tapSphereCell, traceSpherePoint, traceSphereArc, clearPath } from '../src/play/session.js';
 import {
   isInSphereRim,
   isNearTraceTip,
@@ -41,6 +45,26 @@ function memoryStorage(initial = {}) {
 }
 
 describe('sphere play model', () => {
+  it.each([['3', '4-5'], ['9-11', '12-14'], ['15-17', '18+']])(
+    'ranks %s and %s at the same density before adding the Expedition shortcut', (low, high) => {
+      let differences = 0;
+      for (const seed of [2, 11, 42, 91]) {
+        const a = generateSphereMaze({ ageRange: low, seed });
+        const b = generateSphereMaze({ ageRange: high, seed });
+        expect(a.frequency).toBe(b.frequency);
+        expect(a.difficulty.score).toBeLessThanOrEqual(b.difficulty.score);
+        if (a.difficulty.score < b.difficulty.score) differences++;
+        const base = low === '3' ? a : b;
+        const expedition = generateSphereMaze({ ageRange: base.ageRange, seed, expedition: true });
+        expect(expedition.difficulty).toEqual(base.difficulty);
+        expect(expedition.expedition.originalDistance).toBe(base.difficulty.length);
+        const [u, v] = expedition.expedition.shortcut.map(Number);
+        expect(new Set(expedition.walls).add(sphereEdgeKey(u, v))).toEqual(base.walls);
+      }
+      expect(differences).toBeGreaterThan(0);
+    }
+  );
+
   it('builds a solvable sphere topology with string cell keys', () => {
     const state = playSphere();
     expect(state.maze.layout).toBe('sphere');
@@ -208,6 +232,40 @@ describe.each([3, 4, 5, 6])('Sphere surface at frequency %i', frequency => {
   const curved = restyleSphereMaze(maze, 'curved');
   const { graph } = maze;
 
+  it('picks the correct side of the drawn wall even when a different center is closer', () => {
+    for (const board of [maze, curved]) {
+      let displaced = 0;
+      for (const { cellA, cellB, points } of board.polylines) {
+        const mid = points[Math.floor(points.length / 2)];
+        expect(pickSphereCell(mid, board)).toBeNull();
+        for (const id of [cellA, cellB]) {
+          const center = graph.getNode(id);
+          const point = slerp3(mid, center, 0.014 / angularDistance(mid, center));
+          expect(pickSphereCell(point, board)).toBe(id);
+          if (locateSphere(point, board) !== id) displaced++;
+        }
+      }
+      expect(displaced).toBeGreaterThan(0);
+    }
+  });
+
+  it('keeps the full smoothed route in the passages and all its triangles above the globe', () => {
+    let state = createPlayState(generateSphereMaze({ frequency, seed: 11, wallStyle: 'curved' }), {}, 0.4);
+    const points = state.topology.solution.map(state.topology.center);
+    const trail = passageStrips(points, false, state.maze.cellRadius);
+    expect(trail).toHaveLength(1);
+    expect(trail[0].length).toBeGreaterThan(points.length);
+    expect(trail[0][0]).toEqual(points[0]);
+    expect(trail[0].at(-1)).toEqual(points.at(-1));
+    for (const [i, hit] of trail[0].entries()) state = traceSphereArc(state, trail[0][i - 1], hit);
+    expect(state.trace.stack).toEqual(state.topology.solution);
+    expect(state.trace.solved).toBe(true);
+    checkStroke(trail, INK.groove, 1);
+    checkStroke(trail, INK.copper, INK.groove.radius);
+    checkStroke(trail, INK.solved, INK.history.radius);
+    checkStroke(passageStrips(points, true, state.maze.cellRadius), INK.hint, INK.copper.radius);
+  });
+
   it('rounds two-wall joins while leaving tips and forks anchored', () => {
     const byCells = new Map(graph.dualEdges.map(edge => [sphereEdgeKey(edge.cellA, edge.cellB), edge]));
     const joins = curved.dualVertices.map(() => []);
@@ -244,6 +302,28 @@ describe.each([3, 4, 5, 6])('Sphere surface at frequency %i', frequency => {
   });
 });
 
+it('uses a supplied planar normal for raised walls, including their rounded ends', () => {
+  const up = new Vector3(0, 0, 1);
+  const line = [new Vector3(0, 0, 0), new Vector3(2, 0, 0)];
+  const walls = raisedWallGeometry([line], () => up, { width: 0.2, height: 0.15, inset: 0.01 });
+  walls.computeBoundingBox();
+  const { min, max } = walls.boundingBox;
+  expect(min.x).toBeCloseTo(-0.1);
+  expect(max.x).toBeCloseTo(2.1);
+  expect(min.y).toBeCloseTo(-0.1);
+  expect(max.y).toBeCloseTo(0.1);
+  expect(min.z).toBeCloseTo(-0.01);
+  expect(max.z).toBeCloseTo(0.15);
+  const ids = walls.index.array;
+  const face = new Triangle();
+  for (let i = 0; i < ids.length; i += 3) {
+    face.setFromAttributeAndIndices(walls.attributes.position, ids[i], ids[i + 1], ids[i + 2]);
+    const normal = new Vector3().fromBufferAttribute(walls.attributes.normal, ids[i]);
+    expect(face.getNormal(new Vector3()).dot(normal)).toBeGreaterThan(0);
+  }
+  walls.dispose();
+});
+
 describe('Sphere camera in screen coordinates', () => {
   const size = 360;
 
@@ -253,6 +333,24 @@ describe('Sphere camera in screen coordinates', () => {
     nav.reset(new Vector3(0, 0, 3.1));
     return { camera, nav };
   }
+
+  it('guides toward hidden goals, respects the pin height and stays in view at full zoom', () => {
+    const { camera, nav } = createView();
+    const bearing = (p, height = 1) => goalBearing(camera, p, height, size, size);
+    const side = new Vector3(1, 0, 0);
+    expect(bearing(side, 1.108)).toBeNull();
+    expect(bearing(side).angle).toBeCloseTo(0);
+    expect(bearing(new Vector3(0, 0, -1)).angle).toBeCloseTo(-Math.PI / 2);
+    nav.center(side);
+    expect(bearing(side)).toBeNull();
+    const nearby = new Vector3(0.8, 0.6, 0);
+    expect(bearing(nearby)).toBeNull();
+    nav.zoom(100);
+    const mark = bearing(nearby);
+    expect(mark.x).toBeCloseTo(size / 2);
+    expect(mark.y).toBeGreaterThan(0);
+    expect(mark.y).toBeLessThan(25);
+  });
 
   it.each([-1, 1])('keeps drags aligned through a full vertical revolution (%s)', sign => {
     const { camera, nav } = createView();

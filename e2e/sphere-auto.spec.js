@@ -49,6 +49,49 @@ async function openReproduction(page) {
   return { ...globe, centers };
 }
 
+test('Raised switches on the same curved board without losing a move or rotating the camera', async ({ page }) => {
+  const { canvas, touch, centers, tip, cx, cy } = await openReproduction(page);
+  await page.getByRole('radio', { name: 'Curved', exact: true }).tap();
+  await touch('touchStart', centers[0]);
+  await touch('touchMove', centers[1]);
+  await touch('touchEnd');
+  await expect(canvas).toHaveAttribute('data-trace-length', '2');
+  const initial = await tip();
+  await touch('touchStart', [cx + 65, cy + 50]);
+  await touch('touchMove', [cx + 96, cy + 50]);
+  await touch('touchEnd');
+  await expect.poll(tip).not.toEqual(initial);
+  const rotated = await tip();
+  const raised = page.getByRole('checkbox', { name: 'Raised walls' });
+  await expect(raised).toBeChecked();
+  for (const value of [false, true]) {
+    await raised.tap();
+    await expect(canvas).toHaveAttribute('data-raised', String(value));
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+    expect(await tip()).toEqual(rotated);
+    await expect(canvas).toHaveAttribute('data-trace-length', '2');
+  }
+  await page.getByRole('radio', { name: 'Classic' }).tap();
+  await expect(page.locator('.sphere-bearing')).toHaveCount(0);
+});
+
+test('a bearing appears as the finish goes around the back, then clears on return', async ({ page }) => {
+  const { touch, cx, cy } = await openReproduction(page);
+  const marker = page.locator('.sphere-bearing');
+  await expect(marker).toHaveAttribute('data-target', 'finish');
+  await expect(marker).toBeHidden();
+  await touch('touchStart', [cx + 120, cy - 40]);
+  await touch('touchMove', [cx - 120, cy - 40]);
+  await touch('touchEnd');
+  await expect(marker).toBeVisible();
+  await touch('touchStart', [cx - 120, cy - 40]);
+  await touch('touchMove', [cx + 120, cy - 40]);
+  await touch('touchEnd');
+  await expect(marker).toBeHidden();
+  await page.getByRole('checkbox', { name: 'Expedition' }).tap();
+  await expect(marker).toHaveAttribute('data-target', 'beacon');
+});
+
 test('Auto stays put during rim jitter, follows on lift, then spins with the finger', async ({ page }) => {
   const { canvas, touch, tip, cx, cy, width, centers } = await openReproduction(page);
   await touch('touchStart', centers[0]);

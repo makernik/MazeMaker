@@ -1,16 +1,27 @@
-// Exercise a full legal walk on every supported globe size without a GPU.
+// Exercise a full legal walk on every level, including same-size pairs.
 import assert from 'node:assert/strict';
 import { generateSphereMaze } from '../src/maze/sphere-generator.js';
+import { SPHERE_FREQUENCY_BY_AGE } from '../src/maze/sphere-graph.js';
 import { createPlayState, currentHintKeys, tapSphereCell } from '../src/play/session.js';
 
 let completed = 0;
-for (const frequency of [3, 4, 5, 6]) {
+let previous = null;
+for (const [ageRange, frequency] of Object.entries(SPHERE_FREQUENCY_BY_AGE)) {
+  const scores = [];
+  let length = 0, choices = 0, deepest = 0;
   for (let index = 0; index < 100; index++) {
     const seed = Math.imul(index, 2654435761);
     const wallStyle = index % 2 ? 'jagged' : 'curved';
     try {
-      const maze = generateSphereMaze({ seed, frequency, wallStyle, expedition: true });
+      const maze = generateSphereMaze({ seed, ageRange, wallStyle, expedition: true });
       const { trap, beacons, originalDistance } = maze.expedition;
+      const { score, detours } = maze.difficulty;
+      assert.equal(maze.difficulty.length, originalDistance);
+      if (frequency === previous?.frequency) assert.ok(score >= previous.scores[index]);
+      scores.push(score);
+      length += originalDistance;
+      choices += detours.length;
+      deepest += Math.max(0, ...detours);
       let state = createPlayState(maze, {}, 0.3);
       const { topology } = state;
       assert.equal(new Set([topology.start, topology.finish, ...beacons, trap]).size, 6);
@@ -30,8 +41,15 @@ for (const frequency of [3, 4, 5, 6]) {
       assert.equal(state.trace.solved, true);
       completed++;
     } catch (cause) {
-      throw new Error(`Expedition failed at frequency ${frequency}, seed ${seed}`, { cause });
+      throw new Error(`Expedition failed at level ${ageRange}, seed ${seed}`, { cause });
     }
   }
+  const mean = scores.reduce((total, n) => total + n, 0) / scores.length;
+  if (previous) assert.ok(mean > previous.mean, `Expected a higher mean tree score at ${ageRange}`);
+  console.log(ageRange, 'mean original tree', {
+    moves: length / scores.length, wrongTurns: choices / scores.length,
+    deepest: deepest / scores.length, score: mean.toFixed(2),
+  });
+  previous = { frequency, scores, mean };
 }
 console.log(`${completed} expeditions finished with all beacons and no traps.`);

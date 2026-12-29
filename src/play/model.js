@@ -9,7 +9,8 @@ import { polarBoundaryFractions } from '../maze/polarRadii.js';
 import { getSolver } from '../maze/solver-algorithms.js';
 import { computeCorridorWidth, curvyPoint } from '../pdf/drawers/organic-geometry.js';
 import { bowScaleFor, ensureBowScales } from '../maze/corridor-clearance.js';
-import { locateGrid, locateOrganic, locatePolar, locateSphere, gridKey, parseGridKey } from './locate.js';
+import { pickSphereCell } from './sphere-hit.js';
+import { locateGrid, locateOrganic, locatePolar, gridKey, parseGridKey } from './locate.js';
 
 /**
  * @param {object} maze
@@ -129,7 +130,7 @@ function sphereTopology(maze) {
       return { x: node.x, y: node.y, z: node.z };
     },
     locate(point, currentKey) {
-      const id = locateSphere(point, maze);
+      const id = pickSphereCell(point, this.maze);
       if (id == null) return currentKey;
       return String(id);
     },

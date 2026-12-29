@@ -24,6 +24,7 @@ const GEOMETRY_SEED_XOR = 0x9e3779b9;
 const JAGGED_JITTER_FRACTION = 0.12;
 const MIN_CENTER_CLEARANCE_FRACTION = 0.42;
 const GREAT_CIRCLE_STEP = 0.035;
+const TREE_CANDIDATES = 5;
 
 /**
  * Generate a play-only sphere maze.
@@ -48,11 +49,8 @@ export function generateSphereMaze(config = {}) {
   const preset = getDifficultyPreset(ageRange);
   const graph = buildSphereGraph(freq);
 
-  const carveRng = createRng(seed);
-  carveDFS(graph, carveRng);
-
   const startId = graph.chooseStartFacingCamera();
-  const finishId = chooseFarthestFinish(graph, startId);
+  const { finishId, difficulty } = selectTree(graph, startId, seed, ageRange);
 
   const expedition = config.expedition ? addExpeditionRoute(graph, startId, finishId, seed) : null;
   const geometry = wallGeometry(graph, seed, style);
@@ -82,6 +80,7 @@ export function generateSphereMaze(config = {}) {
     cellRadius: geometry.cellRadius,
     minClearance: geometry.minClearance,
     frequency: graph.frequency,
+    difficulty,
     preset,
     seed,
     ageRange,
@@ -122,15 +121,36 @@ function carveDFS(graph, rng) {
   return visited;
 }
 
-function chooseFarthestFinish(graph, startId) {
+// Sample only the levels that share a density with an existing baseline.
+// Every candidate uses the same graph. Only the winning walls need geometry.
+function selectTree(graph, startId, seed, ageRange) {
+  const easier = ageRange === '3';
+  const compare = easier || ageRange === '12-14' || ageRange === '18+';
+  const closed = graph.walls;
+  let best;
+  for (let i = 0; i < (compare ? TREE_CANDIDATES : 1); i++) {
+    graph.walls = new Set(closed);
+    carveDFS(graph, createRng(seed ^ Math.imul(i, 0x85ebca6b)));
+    const candidate = measureTree(graph, startId);
+    if (!best || (easier ? candidate.difficulty.score < best.difficulty.score
+                         : candidate.difficulty.score > best.difficulty.score)) {
+      best = { ...candidate, walls: graph.walls };
+    }
+  }
+  graph.walls = best.walls;
+  return best;
+}
+
+function measureTree(graph, startId) {
   const dist = new Map([[startId, 0]]);
+  const parent = [];
   const queue = [startId];
-  while (queue.length > 0) {
-    const id = queue.shift();
-    const d = dist.get(id);
+  for (let i = 0; i < queue.length; i++) {
+    const id = queue[i];
     for (const nid of graph.getNeighbors(id)) {
       if (graph.hasWall(id, nid) || dist.has(nid)) continue;
-      dist.set(nid, d + 1);
+      parent[nid] = id;
+      dist.set(nid, dist.get(id) + 1);
       queue.push(nid);
     }
   }
@@ -152,7 +172,26 @@ function chooseFarthestFinish(graph, startId) {
       bestId = node.id;
     }
   }
-  return bestId;
+  // Heights in the rooted tree give each wrong turn's deepest dead end.
+  const height = new Array(queue.length).fill(0);
+  for (let i = queue.length - 1; i > 0; i--) {
+    const child = queue[i];
+    const id = parent[child];
+    height[id] = Math.max(height[id], height[child] + 1);
+  }
+  const detours = [];
+  for (let child = bestId; child !== startId; child = parent[child]) {
+    const id = parent[child];
+    for (const other of graph.getNeighbors(id)) {
+      if (other !== child && parent[other] === id) detours.push(1 + height[other]);
+    }
+  }
+  // Give each choice a base cost and diminishing returns for extra depth.
+  // Weight the worst detour separately so a short Intro route with one
+  // unusually punishing wrong turn doesn't automatically win.
+  const score = detours.reduce((total, depth) => total + 2 + Math.sqrt(depth), bestDist)
+    + 1.6 * Math.max(0, ...detours);
+  return { finishId: bestId, difficulty: { length: bestDist, detours, score } };
 }
 
 function medianCellRadius(graph) {

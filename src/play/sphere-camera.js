@@ -4,6 +4,30 @@ const MIN_DISTANCE = 1.62;
 const MAX_DISTANCE = 4.4;
 const FOLLOW_MS = 180;
 
+// A raised pin can still peek over the horizon after its cell disappears.
+// Each end of the line of sight contributes an angle to the tangent point.
+export function goalBearing(camera, node, radius, width, height) {
+  const distance = camera.position.length();
+  const horizon = Math.acos(1 / distance) + Math.acos(1 / radius);
+  const point = new Vector3().copy(node).multiplyScalar(radius).project(camera);
+  if (camera.position.dot(node) >= distance * Math.cos(horizon) &&
+      Math.abs(point.x) <= 1 && Math.abs(point.y) <= 1) return null;
+
+  // Use the globe rim or the nearest screen edge when zoomed in. At the
+  // exact antipode all directions work, so choose screen up consistently.
+  const x = point.x * width / 2, y = -point.y * height / 2;
+  const angle = Math.hypot(x, y) < 1e-6 ? -Math.PI / 2 : Math.atan2(y, x);
+  const dx = Math.cos(angle), dy = Math.sin(angle);
+  const rim = height * camera.projectionMatrix.elements[5] / (2 * Math.sqrt(distance ** 2 - 1));
+  const limit = (size, axis) => Math.max(0, size / 2 - 16) / Math.max(1e-8, Math.abs(axis));
+  let reach = Math.min(rim + 12, limit(width, dx), limit(height, dy));
+  // Leave the lower corners for Find me and the input mode button.
+  if (dy > 0 && Math.abs(dx * reach) > width / 2 - 105) {
+    reach = Math.min(reach, Math.max(0, height / 2 - 63) / dy);
+  }
+  return { x: width / 2 + dx * reach, y: height / 2 + dy * reach, angle };
+}
+
 // The globe stays fixed. Local +Z points out of the globe toward the eye.
 // Rotate in the current screen frame so latitude and world up never enter
 // the drag calculation, including immediately after crossing a pole.

@@ -1072,6 +1072,52 @@ input[type="range"]:focus-visible::-moz-range-thumb {
   background: var(--color-bg);
 }
 
+.sphere-bearing {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 22px;
+  height: 22px;
+  pointer-events: none;
+  border-radius: 50%;
+  border: 1px solid #fffaf2;
+  color: #2e6a57;
+  background: #fffaf2;
+  box-shadow: 0 1px 4px #12243666;
+}
+
+.sphere-bearing::before,
+.sphere-bearing::after {
+  content: '';
+  position: absolute;
+  background: currentColor;
+}
+
+.sphere-bearing::before {
+  inset: 4px;
+  border-radius: 50%;
+}
+
+.sphere-bearing::after {
+  inset: 3px -5px 3px 12px;
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+  transform-origin: -2px 50%;
+  transform: rotate(var(--heading));
+}
+
+.sphere-bearing[data-target="beacon"] {
+  color: #87521f;
+}
+
+.sphere-bearing[data-target="beacon"]::before {
+  z-index: 1;
+  inset: 5px;
+  border: 1px solid currentColor;
+  border-radius: 1px;
+  background: #ffbb22;
+  transform: rotate(45deg);
+}
+
 .sphere-mode-toggle {
   position: absolute;
   right: 0.6rem;
@@ -1102,13 +1148,20 @@ input[type="range"]:focus-visible::-moz-range-thumb {
 }
 
 .sphere-options {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
+  display: grid;
+  grid-template-columns: 2fr 1fr 1.45fr;
+  gap: 0.375rem;
+}
+
+.sphere-options > .toggle-group {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.375rem;
 }
 
 #sphere-wall-fieldset .toggle span {
-  padding-inline: 0.6rem;
+  padding-inline: 0.3rem;
+  font-size: 14px;
   border-radius: 2px;
 }
 
@@ -1268,6 +1321,10 @@ input[type="range"]:focus-visible::-moz-range-thumb {
     overflow: visible;
   }
 
+  .app-layout.mode-play .sphere-play .play-stage {
+    aspect-ratio: 1;
+  }
+
   .app-layout.mode-play .controls {
     overflow: visible;
     min-height: min-content;
@@ -1367,12 +1424,14 @@ input[type="range"]:focus-visible::-moz-range-thumb {
   .tagline {
     display: none;
   }
+}
 
-  .sphere-options > .toggle-group, .expedition-option {
-    flex: auto;
+@media (max-width: 356px), (min-width: 769px) {
+  .sphere-options {
+    grid-template-columns: 1fr 1fr;
   }
 
-  .sphere-options .toggle-group .toggle {
-    flex: 1;
+  .sphere-options > .toggle-group {
+    grid-column: 1 / -1;
   }
 }
