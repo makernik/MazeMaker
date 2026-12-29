@@ -5,6 +5,10 @@ No new concepts. No expansion. Just sharper authority, fewer words, and less roo
 
 # AGENTS.md — Printable Maze Generator
 
+## Current scope (2026-12-28)
+
+Plans and versioned specs live in `.cursor/plans/`. The historical v0 rules below govern the traditional printable pack. For the current interface, follow D-028 through D-036 in `docs/DECISIONS.md` and the approved play plans. Keep the shipped MakerNik typography. All printable mazes must be trees. D-032 limits intentional loops to opt-in Sphere expedition play. Never persist progress or expose expedition state in a PDF.
+
 This file defines **how agents work in this repo**.
 This project is intentionally small. Preserve that.
 
@@ -26,7 +30,7 @@ This project is intentionally small. Preserve that.
 * Plans live in:
 
   ```
-  /plans/
+  /.cursor/plans/
   ```
 * Plans are **living documents**, executed across runs
 
@@ -54,8 +58,8 @@ Every plan must include:
 
 If conflicts exist, stop and raise them.
 
-1. `/plans/v0_spec.md` ← **single source of truth**
-2. `/plans/*.md` (implementation plans)
+1. `/.cursor/plans/v0_spec.md` ← **single source of truth**
+2. `/.cursor/plans/*.md` (implementation plans)
 3. `docs/DECISIONS.md`
 4. Tests
 5. Code comments
@@ -68,8 +72,8 @@ README is descriptive only. Never authoritative.
 
 ## Required Reads Before Code Changes
 
-* `/plans/v0_spec.md`
-* Current plan in `/plans/`
+* `/.cursor/plans/v0_spec.md`
+* Current plan in `/.cursor/plans/`
 * `docs/DECISIONS.md`
 * `docs/DEFERRED_IDEAS.md`
 * `.cursor/rules/ui_rules.mdc` (for UI work)

@@ -7,6 +7,7 @@
 import { generateMaze } from './maze/generator.js';
 import { generateOrganicMaze } from './maze/organic-generator.js';
 import { generatePolarMaze } from './maze/polarGenerator.js';
+import { generateBridgeMaze } from './maze/bridges.js';
 import { generateSquaresMaze } from './maze/rooms-generator.js';
 import { validateMaze, solveMaze } from './maze/solver.js';
 import { renderMazesToPdf, downloadPdf } from './pdf/renderer.js';
@@ -30,6 +31,14 @@ let playApi = {
     return null;
   },
 };
+
+// Some file viewers and private browsing modes block even reading the storage property.
+let preferenceStore;
+try {
+  preferenceStore = window.localStorage;
+} catch {
+  preferenceStore = null;
+}
 
 // DOM elements
 const form = document.getElementById('maze-form');
@@ -111,6 +120,7 @@ function getFormValues() {
   return {
     ageRange: ageRangeEl ? ageRangeEl.value : null,
     mazeStyle: mazeStyleEl ? mazeStyleEl.value : null,
+    expedition: Boolean(form?.querySelector('#sphere-expedition')?.checked),
     wallStyle: wallStyleEl ? wallStyleEl.value : 'jagged',
     theme: themeEl ? themeEl.value : null,
     quantity: quantitySlider ? parseInt(quantitySlider.value, 10) : 1,
@@ -214,6 +224,8 @@ function updatePreviewCanvas() {
   try {
     if (isCircular) {
       maze = generatePolarMaze({ ageRange, seed });
+    } else if (values.mazeStyle === 'bridges') {
+      maze = generateBridgeMaze({ ageRange, seed });
     } else if (values.mazeStyle === 'squares') {
       maze = generateSquaresMaze({ ageRange, seed });
     } else if (isOrganic) {
@@ -353,7 +365,7 @@ syncLevelCompact();
 
 function rememberLevelAndStyle(values) {
   try {
-    savePlayPreferences(window.localStorage, {
+    savePlayPreferences(preferenceStore, {
       ageRange: values.ageRange,
       mazeStyle: values.mazeStyle,
     });
@@ -373,11 +385,11 @@ function applyLevelAndStyle(prefs) {
 
 form.addEventListener('change', (e) => {
   if (e.target.name === 'age-range') syncLevelCompact();
-  if (e.target.name === 'age-range' || e.target.name === 'maze-style' || e.target.name === 'sphere-wall') {
+  if (['age-range', 'maze-style', 'sphere-wall', 'sphere-game'].includes(e.target.name)) {
     const values = getFormValues();
     rememberLevelAndStyle(values);
     syncSpherePrintChrome();
-    playApi.onConfigChange(e.target.name === 'age-range' ? 'level' : 'style');
+    playApi.onConfigChange(e.target.name === 'age-range' ? 'level' : e.target.name === 'sphere-wall' ? 'wall' : 'style');
     if (!playApi.isActive()) updatePreviewCanvas();
   }
 });
@@ -420,7 +432,9 @@ async function generateAndDownload(event) {
 
     if (oneOfEachAlgo && !isCircular) {
       const mazes = [];
-      if (values.mazeStyle === 'squares') {
+      if (values.mazeStyle === 'bridges') {
+        mazes.push(generateBridgeMaze({ ageRange: values.ageRange, seed: baseSeed }));
+      } else if (values.mazeStyle === 'squares') {
         for (let a = 0; a < GRID_ALGORITHM_IDS.length; a++) {
           mazes.push(generateSquaresMaze({
             ageRange: values.ageRange,
@@ -468,6 +482,8 @@ async function generateAndDownload(event) {
           mazes.push(generatePolarMaze({ ageRange: ageRangeKeys[l], seed: baseSeed + l }));
         }
         styleForPdf = 'classic';
+      } else if (values.mazeStyle === 'bridges') {
+        ageRangeKeys.forEach((ageRange, i) => mazes.push(generateBridgeMaze({ ageRange, seed: baseSeed + i })));
       } else if (values.mazeStyle === 'squares') {
         for (let l = 0; l < ageRangeKeys.length; l++) {
           mazes.push(generateSquaresMaze({ ageRange: ageRangeKeys[l], seed: baseSeed + l }));
@@ -501,6 +517,7 @@ async function generateAndDownload(event) {
       const includeCurrent = document.getElementById('include-current');
       const currentMaze = includeCurrent?.checked ? playApi.getMaze() : null;
       const packed = assemblePrintPack({
+        mixStyles: document.getElementById('mix-styles').checked,
         ageRange: values.ageRange,
         mazeStyle: values.mazeStyle,
         quantity: values.quantity,
@@ -533,6 +550,7 @@ async function generateAndDownload(event) {
     const pdfBytes = await renderMazesToPdf({
       mazes: result.mazes,
       style: styleForPdf,
+      pageStyles: result.pageStyles,
       ageRange: (oneOfEachLevel || oneOfEachAlgo) ? undefined : values.ageRange,
       theme: values.theme,
       debugMode: isDebugMode(),
@@ -581,7 +599,7 @@ if (printSheet) {
 }
 
 // Initialize: remembered level and style, then the playable maze.
-applyLevelAndStyle(loadPlayPreferences(window.localStorage));
+applyLevelAndStyle(loadPlayPreferences(preferenceStore));
 initDebugFromUrl();
 syncMazeStyleVisibility();
 syncSpherePrintChrome();

@@ -6,12 +6,14 @@
 /**
  * @param {string} ageRange
  * @param {string} mazeStyle
+ * @param {string} [wallStyle]
+ * @param {boolean} [expedition]
  * @returns {string}
  */
-export function playConfigKey(ageRange, mazeStyle, wallStyle) {
+export function playConfigKey(ageRange, mazeStyle, wallStyle, expedition = false) {
   if (mazeStyle === 'sphere') {
     const wall = wallStyle === 'curved' ? 'curved' : 'jagged';
-    return `${ageRange}|sphere|${wall}`;
+    return `${ageRange}|sphere|${wall}` + (expedition ? '|expedition' : '');
   }
   return `${ageRange}|${mazeStyle}`;
 }
@@ -21,13 +23,15 @@ export function playConfigKey(ageRange, mazeStyle, wallStyle) {
  * @param {string} request.previousKey
  * @param {string} request.ageRange
  * @param {string} request.mazeStyle
- * @param {string} request.reason - 'level' | 'style' | 'new' | 'solved' | 'open'
+ * @param {boolean} [request.expedition]
+ * @param {string} [request.wallStyle]
+ * @param {string} request.reason - 'level' | 'style' | 'wall' | 'new' | 'solved' | 'open'
  * @param {number} request.currentSeed
  * @param {() => number} request.rollSeed
  * @returns {{ key: string, regenerate: boolean, seed: number }}
  */
 export function playSessionPlan(request) {
-  const key = playConfigKey(request.ageRange, request.mazeStyle, request.wallStyle);
+  const key = playConfigKey(request.ageRange, request.mazeStyle, request.wallStyle, request.expedition);
   const regenerate =
     request.reason === 'new' ||
     request.reason === 'solved' ||
@@ -35,6 +39,6 @@ export function playSessionPlan(request) {
   return {
     key,
     regenerate,
-    seed: regenerate ? request.rollSeed() : request.currentSeed,
+    seed: regenerate && request.reason !== 'wall' ? request.rollSeed() : request.currentSeed,
   };
 }

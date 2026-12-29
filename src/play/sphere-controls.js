@@ -9,7 +9,7 @@ import { slerp3 } from '../maze/sphere-graph.js';
 export const SPHERE_GRAB_PX = 40;
 
 /** Fraction of the visible hemisphere radius that counts as the rim. */
-export const SPHERE_RIM_FRACTION = 0.18;
+export const SPHERE_RIM_FRACTION = 1 / 3;
 
 /**
  * Walk an unbranched corridor from the current stack tip to `targetKey`.
@@ -70,7 +70,7 @@ export function isNearTraceTip(pointerX, pointerY, tipScreen, radiusPx = SPHERE_
 }
 
 /**
- * True when a screen point sits in the rim band of the visible hemisphere.
+ * Check the outer third of the globe or viewport, including offscreen tips.
  * @param {number} pointerX
  * @param {number} pointerY
  * @param {{ x: number, y: number }} center
@@ -80,7 +80,6 @@ export function isNearTraceTip(pointerX, pointerY, tipScreen, radiusPx = SPHERE_
 export function isInSphereRim(pointerX, pointerY, center, radius, fraction = SPHERE_RIM_FRACTION) {
   if (!(radius > 0) || !center) return false;
   const dist = Math.hypot(pointerX - center.x, pointerY - center.y);
-  if (dist > radius * 1.02) return false;
   return dist >= radius * (1 - fraction);
 }
 
@@ -118,4 +117,15 @@ export function shouldDrawPointer(input) {
   if (input.mode === 'spin') return false;
   if (input.mode === 'draw') return true;
   return Boolean(input.nearTip);
+}
+
+// Resample the polyline before lifting it above the surface. Chords between
+// adjacent centers on a coarse sphere otherwise cut through the globe.
+export function surfacePath(points) {
+  if (points.length < 2) return points;
+  const result = [points[0]];
+  for (let i = 1; i < points.length; i++) {
+    result.push(...sampleSphereArc(points[i - 1], points[i]));
+  }
+  return result;
 }

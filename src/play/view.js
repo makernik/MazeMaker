@@ -100,6 +100,37 @@ export function drawPlayInk(ctx, state) {
   ctx.globalAlpha = 1;
   ctx.lineWidth = width;
 
+  // On Bridges, raw ink could imply a forbidden turn. Show the accepted
+  // walk and leave a small break where the tunnel passes below the deck.
+  if (state.maze.grid?.bridges) drawBridgeTrail(ctx, state, width);
+  else drawStrokes(ctx, state, width);
+
+  if (state.hintVisible && !state.trace.solved) {
+    drawHint(ctx, state, width);
+  }
+  ctx.restore();
+}
+
+function drawBridgeTrail(ctx, state, width) {
+  const keys = state.trace.stack;
+  if (!keys.length) return;
+  const at = key => state.view.toLayout(state.topology.center(key));
+  ctx.beginPath();
+  for (let i = 1; i < keys.length; i++) {
+    const a = at(keys[i - 1]);
+    const b = at(keys[i]);
+    const dy = (b.y - a.y) * 0.23;
+    ctx.moveTo(a.x, a.y + (keys[i - 1].endsWith(',u') ? dy : 0));
+    ctx.lineTo(b.x, b.y - (keys[i].endsWith(',u') ? dy : 0));
+  }
+  ctx.stroke();
+  const tip = at(keys.at(-1));
+  ctx.beginPath();
+  ctx.arc(tip.x, tip.y, width * 0.6, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawStrokes(ctx, state, width) {
   for (const stroke of state.strokes) {
     if (stroke.length === 0) continue;
     const first = state.view.toLayout(stroke[0]);
@@ -118,10 +149,6 @@ export function drawPlayInk(ctx, state) {
     ctx.stroke();
   }
 
-  if (state.hintVisible && !state.trace.solved) {
-    drawHint(ctx, state, width);
-  }
-  ctx.restore();
 }
 
 function drawHint(ctx, state, markerWidth) {

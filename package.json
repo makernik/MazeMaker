@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:offline": "node scripts/build-offline.mjs",
+    "test:graphs": "vitest run tests/solver.test.js tests/rooms-adapter.test.js tests/rooms-generator.test.js tests/play.test.js tests/bridges.test.js tests/expedition.test.js tests/sphere-play.test.js tests/play-first.test.js",
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",

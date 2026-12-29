@@ -283,3 +283,13 @@ function contrastRatio(a, b) {
   const [hi, lo] = l1 > l2 ? [l1, l2] : [l2, l1];
   return (hi + 0.05) / (lo + 0.05);
 }
+
+it('accepts either route to Finish and rejects jumps and false starts', () => {
+  const solution = ['S','A','F'];
+  const neighbors = new Map([['S',['A','B']], ['A',['S','F']], ['B',['S','F']], ['F',['A','B']]]);
+  const walk = path => path.reduce((t, k) => applyCell(t, solution, neighbors, k), createTrace());
+  expect(walk(['F']).solved).toBe(false);
+  expect(walk(['S','F']).solved).toBe(false);
+  expect(walk(['S','A','F']).solved).toBe(true);
+  expect(walk(['S','A','S','B','F']).solved).toBe(true);
+});

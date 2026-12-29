@@ -212,3 +212,13 @@ export class MazeGrid {
     return !cell1.hasWall(direction);
   }
 }
+
+// A crossing has two independent straight lanes. The horizontal deck keeps
+// the ordinary grid key. Only a vertical entry can reach the lower lane.
+export function gridStep(grid, row, col, under, dr, dc) {
+  if (grid.bridges?.has(row + ',' + col) && Boolean(under) !== Boolean(dr)) return null;
+  const next = { row: row + dr, col: col + dc };
+  if (!grid.isValidPosition(next.row, next.col)) return null;
+  if (dr && grid.bridges?.has(next.row + ',' + next.col)) next.under = true;
+  return next;
+}

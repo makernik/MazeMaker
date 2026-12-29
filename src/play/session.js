@@ -3,8 +3,9 @@
  * The logical trace is derived from those samples and the current forgiveness.
  */
 
+import { beginExploration, explore, objectivePath } from './exploration.js';
 import { clampPlayTolerance } from './tolerance.js';
-import { applyCell, createTrace, consumeSegment, hintKeys, isBranch } from './trace.js';
+import { stepTrace, createTrace, consumeSegment, hintKeys, isBranch } from './trace.js';
 import { buildPlayModel, buildView } from './model.js';
 import { locateSphere } from './locate.js';
 import { sampleSphereArc, unbranchedAdvance } from './sphere-controls.js';
@@ -23,6 +24,7 @@ export function createPlayState(maze, layoutResult, tolerance) {
     tolerance: clampPlayTolerance(tolerance),
     strokes: [],
     trace: createTrace(),
+    exploration: beginExploration(maze),
     hintVisible: false,
   };
 }
@@ -43,11 +45,12 @@ export function setPlayLayout(state, layoutResult) {
  */
 export function addPointer(state, localPoint, phase) {
   if (state.trace.solved) return state;
-  const strokes = state.strokes.map((stroke) => stroke.slice());
+  const strokes = state.strokes.slice();
   let from = null;
   let bridge = false;
   if (phase === 'move' && strokes.length > 0) {
-    const last = strokes[strokes.length - 1];
+    const last = strokes[strokes.length - 1].slice();
+    strokes[strokes.length - 1] = last;
     from = last[last.length - 1] || null;
     last.push(localPoint);
     bridge = true;
@@ -63,7 +66,10 @@ export function addPointer(state, localPoint, phase) {
  * @param {ReturnType<typeof createPlayState>} state
  */
 export function clearPath(state) {
-  return { ...state, strokes: [], trace: createTrace(), hintVisible: false };
+  return {
+    ...state, strokes: [], trace: createTrace(), hintVisible: false,
+    exploration: beginExploration(state.maze),
+  };
 }
 
 /**
@@ -104,6 +110,9 @@ export function setHintVisible(state, visible) {
  * @returns {string[]}
  */
 export function currentHintKeys(state) {
+  if (state.exploration) {
+    return hintKeys(objectivePath(state), 0, key => isBranch(key, state.topology.neighbors)).slice(0, 7);
+  }
   const furthest = state.trace.started ? state.trace.furthest : 0;
   return hintKeys(
     state.topology.solution,
@@ -120,8 +129,9 @@ export function currentHintKeys(state) {
 export function applySphereCell(state, cellId) {
   if (!state || state.trace.solved) return state;
   const key = cellId == null ? null : String(cellId);
-  const trace = applyCell(state.trace, state.topology.solution, state.topology.neighbors, key);
-  return { ...state, trace };
+  const trace = stepTrace(state.trace, state.topology, key);
+  if (trace === state.trace) return state;
+  return state.exploration ? explore(state, trace) : { ...state, trace };
 }
 
 /**
@@ -147,6 +157,7 @@ export function traceSphereArc(state, from, to) {
   let next = state;
   for (let i = 0; i < samples.length; i++) {
     next = traceSpherePoint(next, samples[i]);
+    if (next.exploration?.spent !== state.exploration?.spent) break;
   }
   return next;
 }
@@ -174,6 +185,8 @@ export function tapSphereCell(state, cellId) {
   let next = state;
   for (let i = 0; i < walk.length; i++) {
     next = applySphereCell(next, walk[i]);
+    if (next.exploration?.spent !== state.exploration?.spent ||
+        next.exploration?.found !== state.exploration?.found) break;
   }
   return next;
 }

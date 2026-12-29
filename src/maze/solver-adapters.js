@@ -4,7 +4,7 @@
  * getNeighbors must return deterministic order (see DEFERRED_IDEAS).
  */
 
-import { DIRECTIONS, DIRECTION_OFFSETS } from './grid.js';
+import { DIRECTIONS, DIRECTION_OFFSETS, gridStep } from './grid.js';
 import { POLAR_DIRECTIONS } from './polarGrid.js';
 
 /**
@@ -32,18 +32,23 @@ export function gridAdapter(mazeOrGrid) {
       for (const direction of Object.values(DIRECTIONS)) {
         if (cell.hasWall(direction)) continue;
         const [dRow, dCol] = DIRECTION_OFFSETS[direction];
-        const newRow = row + dRow;
-        const newCol = col + dCol;
-        if (!grid.isValidPosition(newRow, newCol)) continue;
-        out.push({ row: newRow, col: newCol });
+        const next = gridStep(grid, row, col, state.under, dRow, dCol);
+        if (next) out.push(next);
       }
       return out;
     },
     key(state) {
-      return `${state.row},${state.col}`;
+      return `${state.row},${state.col}` + (state.under ? ',u' : '');
+    },
+    *states() {
+      for (let row = 0; row < grid.rows; row++)
+        for (let col = 0; col < grid.cols; col++) {
+          yield { row, col };
+          if (grid.bridges?.has(row + ',' + col)) yield { row, col, under: true };
+        }
     },
     getTotalCells() {
-      return grid.rows * grid.cols;
+      return grid.rows * grid.cols + (grid.bridges?.size ?? 0);
     },
   };
 }
@@ -65,7 +70,7 @@ export function organicAdapter(maze) {
       return finishId;
     },
     getNeighbors(state) {
-      const id = typeof state === 'number' ? state : state;
+      const id = state;
       const neighbors = graph.getNeighbors(id);
       const out = [];
       for (const nid of neighbors) {
@@ -75,8 +80,11 @@ export function organicAdapter(maze) {
       return out;
     },
     key(state) {
-      const id = typeof state === 'number' ? state : state;
+      const id = state;
       return String(id);
+    },
+    *states() {
+      for (const { id } of graph.nodes) yield id;
     },
     getTotalCells() {
       return graph.nodes.length;
@@ -131,50 +139,71 @@ export function polarAdapter(maze) {
       const { ring, wedge } = normalizePolarState(grid, state);
       return `${ring},${wedge}`;
     },
+    *states() {
+      for (let ring = 0; ring < grid.rings; ring++)
+        for (let wedge = 0; wedge < grid.wedgesAtRing(ring); wedge++) yield { ring, wedge };
+    },
     getTotalCells() {
       return grid.getTotalCells();
     },
   };
 }
 
-/**
- * Squares adapter. Outer maze only. For roomOuterSize === 1, room cells are passable via open walls.
- * For roomOuterSize > 1, room blocks are impassable in the grid; at an opening passage cell we add
- * the room's other opening as a neighbor (opening-to-opening shortcut).
- * Sub-maze solution paths are on RoomCell at generation time for drawSolutionOverlay.
- *
- * @param {object} maze - Maze with layout 'squares', outerGrid, roomsGrid (start/finish are outerGrid.start/finish)
- * @returns {object} Adapter
- */
+// A room replaces its outer footprint. Its doors are passages to real
+// sub-cells, so route lengths, hints and the printed overlay all agree.
 export function squaresAdapter(maze) {
-  const base = gridAdapter(maze.outerGrid);
-  const roomsGrid = maze.roomsGrid;
-  const roomOuterSize = roomsGrid?.roomOuterSize ?? 1;
-
-  if (roomOuterSize === 1) return base;
-
-  return {
-    getStart: () => base.getStart(),
-    getFinish: () => base.getFinish(),
-    getNeighbors(state) {
-      const fromGrid = base.getNeighbors(state);
-      const added = new Set(fromGrid.map((s) => `${s.row},${s.col}`));
-      for (const room of (roomsGrid?.roomCells?.values() ?? [])) {
-        const [a, b] = room.openingCells || [];
-        if (!a || !b) continue;
-        const atA = state.row === a.row && state.col === a.col;
-        const atB = state.row === b.row && state.col === b.col;
-        const other = atA ? b : atB ? a : null;
-        if (other && !added.has(`${other.row},${other.col}`)) {
-          fromGrid.push(other);
-          added.add(`${other.row},${other.col}`);
-        }
-      }
-      return fromGrid;
-    },
-    key: (state) => base.key(state),
-    getTotalCells: () => base.getTotalCells(),
+  const outer = gridAdapter(maze.outerGrid);
+  const { roomsGrid } = maze;
+  const interiors = new Map();
+  const doors = new Map();
+  const key = ({ room, row, col }) => `${room ? 's:' + room : 'o'}:${row},${col}`;
+  const add = (a, b) => {
+    const k = key(a);
+    if (!doors.has(k)) doors.set(k, []);
+    doors.get(k).push(b);
   };
+  for (const [room, block] of roomsGrid.roomCells) {
+    interiors.set(room, gridAdapter(block.subGrid));
+    for (const [i, cell] of [block.subStart, block.subFinish].entries()) {
+      const sub = { room, ...cell };
+      const outside = block.openingCells[i];
+      add(sub, outside);
+      add(outside, sub);
+    }
+  }
+  const passage = ({row, col}) => !roomsGrid.isRoomCell(row, col);
+  return {
+    key,
+    getStart: outer.getStart,
+    getFinish: outer.getFinish,
+    *states() {
+      for (const s of outer.states()) if (passage(s)) yield s;
+      for (const [room, grid] of interiors) {
+        for (const s of grid.states()) yield { room, ...s };
+      }
+    },
+    getNeighbors(state) {
+      const { room } = state;
+      const list = room
+        ? interiors.get(room).getNeighbors(state).map(s => ({ room, ...s }))
+        : outer.getNeighbors(state).filter(passage);
+      return list.concat(doors.get(key(state)) ?? []);
+    },
+    getTotalCells() {
+      let count = outer.getTotalCells();
+      for (const block of roomsGrid.roomCells.values()) {
+        count += block.subGrid.rows * block.subGrid.cols - block.outerSize ** 2;
+      }
+      return count;
+    },
+  };
+}
+
+export function squareCenter(maze, { room, row, col }) {
+  if (!room) return { x: col + 0.5, y: row + 0.5 };
+  const block = maze.roomsGrid.roomCells.get(room);
+  const size = block.outerSize / block.subGrid.rows;
+  return { x: block.outerCol + (col + 0.5) * size, y: block.outerRow + (row + 0.5) * size };
 }
 
 /**

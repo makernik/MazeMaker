@@ -5,9 +5,10 @@
 
 import { DIRECTIONS, DIRECTION_OFFSETS, OPPOSITE } from './grid.js';
 import { MazeGrid } from './grid.js';
+import { disjointSets } from './disjoint-sets.js';
 import { generateMaze } from './generator.js';
 import { solveMaze, validateMaze } from './solver.js';
-import { createRng } from '../utils/rng.js';
+import { createRng, generateSeed } from '../utils/rng.js';
 import { getDifficultyPreset, MIN_CELL_SIZE_SQUARES_PT, roomInteriorLayout } from '../utils/constants.js';
 import { PRINTABLE_WIDTH, PRINTABLE_HEIGHT, FOOTER_HEIGHT } from '../pdf/layout.js';
 import { RoomsGrid, RoomCell } from './roomsGrid.js';
@@ -98,7 +99,6 @@ function generateSquaresMazeRoomsFirst(opts) {
     roomSubSize,
     seed,
     ageRange,
-    algorithm: algo,
     effectiveCellSize,
     preset,
   } = opts;
@@ -109,7 +109,6 @@ function generateSquaresMazeRoomsFirst(opts) {
   const blocks = [];
   const maxAttempts = 500;
   for (let i = 0; i < requestedRoomCount; i++) {
-    let placed = false;
     for (let _ = 0; _ < maxAttempts; _++) {
       const r = rng.randomInt(0, rows - K);
       const c = rng.randomInt(0, cols - K);
@@ -119,7 +118,6 @@ function generateSquaresMazeRoomsFirst(opts) {
       const overlap = blocks.some((b) => !(r + K <= b.r || b.r + K <= r || c + K <= b.c || b.c + K <= c));
       if (overlap) continue;
       blocks.push({ r, c });
-      placed = true;
       break;
     }
   }
@@ -139,7 +137,7 @@ function generateSquaresMazeRoomsFirst(opts) {
 
   // 3. Boundary passage cells per room
   /** @type {{ row: number, col: number }[][]} */
-  let boundaryByRoom = blocks.map(() => []);
+  const boundaryByRoom = blocks.map(() => []);
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
       if (occupancy[r][c] !== null) continue;
@@ -154,36 +152,9 @@ function generateSquaresMazeRoomsFirst(opts) {
     }
   }
 
-  // 3b. Keep only blocks with at least 2 boundary cells (so we can pick two distinct non-adjacent openings)
-  const validIds = blocks.map((_, id) => id).filter((id) => boundaryByRoom[id].length >= 2);
-  if (validIds.length < blocks.length) {
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        const id = occupancy[r][c];
-        if (id !== null && !validIds.includes(id)) occupancy[r][c] = null;
-      }
-    }
-    const validBlocks = validIds.map((id) => blocks[id]);
-    boundaryByRoom = validIds.map(() => []);
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        if (occupancy[r][c] !== null) continue;
-        for (const d of Object.values(DIRECTIONS)) {
-          const [dr, dc] = DIRECTION_OFFSETS[d];
-          const nr = r + dr;
-          const nc = c + dc;
-          if (nr < 0 || nr >= rows || nc < 0 || nc >= cols) continue;
-          const roomId = occupancy[nr][nc];
-          if (roomId !== null) {
-            const idx = validIds.indexOf(roomId);
-            if (idx >= 0) boundaryByRoom[idx].push({ row: r, col: c });
-          }
-        }
-      }
-    }
-    blocks.length = 0;
-    blocks.push(...validBlocks);
-  }
+  // Removing the last block retains the same prefix of seeded placements.
+  // Each fallback strictly decreases the number of rooms, down to a plain grid.
+  const fewerRooms = () => generateSquaresMazeRoomsFirst({ ...opts, roomCount: blocks.length - 1 });
 
   // 4. For each room, pick 2 boundary cells (openings) on non-adjacent sides
   /** @type {{ row: number, col: number }[][]} */
@@ -200,28 +171,11 @@ function generateSquaresMazeRoomsFirst(opts) {
       }
     }
     const sides = Array.from(bySide.keys());
+    if (sides.length < 2) return fewerRooms();
     rng.shuffle(sides);
-    let b1 = null;
-    let b2 = null;
     const side1 = sides[0];
-    const cells1 = bySide.get(side1) ?? [];
-    if (cells1.length > 0) {
-      b1 = cells1[rng.randomInt(0, cells1.length - 1)];
-      const opposite = OPPOSITE[side1];
-      const otherSides = sides.filter((s) => s !== side1);
-      const preferOpposite = otherSides.find((s) => s === opposite);
-      const side2 = preferOpposite ?? otherSides[0];
-      if (side2 != null) {
-        const cells2 = bySide.get(side2) ?? [];
-        if (cells2.length > 0) b2 = cells2[rng.randomInt(0, cells2.length - 1)];
-      }
-    }
-    if (b2 == null && boundary.length > 0) {
-      b1 = b1 ?? boundary[0];
-      const second = boundary.find((c) => c !== b1) ?? boundary[boundary.length > 1 ? 1 : 0];
-      b2 = second;
-    }
-    openingCellsByRoom[id] = [b1 ?? boundary[0], b2 ?? boundary[0]];
+    const side2 = bySide.has(OPPOSITE[side1]) ? OPPOSITE[side1] : sides[1];
+    openingCellsByRoom[id] = [rng.pick(bySide.get(side1)), rng.pick(bySide.get(side2))];
   }
 
   // 5. Passage cell list and key -> index
@@ -251,31 +205,48 @@ function generateSquaresMazeRoomsFirst(opts) {
       if (j != null && j > i) edges.push({ u: i, v: j });
     }
   }
-  for (let id = 0; id < blocks.length; id++) {
-    const [b1, b2] = openingCellsByRoom[id];
-    const i = keyToIndex.get(`${b1.row},${b1.col}`);
-    const j = keyToIndex.get(`${b2.row},${b2.col}`);
-    if (i != null && j != null && i !== j) edges.push({ u: i, v: j });
+  // Required room links and direct corridors can have identical endpoints.
+  // Retain the kind through carving so a room never opens an extra grid wall.
+  const indexOf = ({ row, col }) => keyToIndex.get(`${row},${col}`);
+  const links = openingCellsByRoom.map(([a, b]) => ({ u: indexOf(a), v: indexOf(b), room: true }));
+
+  function feasible() {
+    const join = disjointSets(N);
+    for (const { u, v } of links) if (!join(u, v)) return false;
+    let remaining = N - 1 - links.length;
+    for (const { u, v } of edges) if (join(u, v)) remaining--;
+    return remaining === 0;
   }
 
-  // 7. Kruskal
-  rng.shuffle(edges);
-  const parent = Array.from({ length: N }, (_, i) => i);
-  function find(i) {
-    if (parent[i] !== i) parent[i] = find(parent[i]);
-    return parent[i];
-  }
-  function union(i, j) {
-    const pi = find(i);
-    const pj = find(j);
-    if (pi !== pj) parent[pi] = pj;
-  }
-  const treeEdges = new Set();
-  for (const { u, v } of edges) {
-    if (find(u) !== find(v)) {
-      union(u, v);
-      treeEdges.add(`${Math.min(u, v)},${Math.max(u, v)}`);
+  // Try one changed doorway in stable room, door and boundary order.
+  function repair() {
+    for (const [id, link] of links.entries()) {
+      const { r, c } = blocks[id];
+      const side = cell => directionFromBlockToCell(r, c, K, cell.row, cell.col);
+      const pair = openingCellsByRoom[id];
+      for (const [end, field] of ['u', 'v'].entries()) {
+        const original = link[field];
+        for (const candidate of boundaryByRoom[id]) {
+          if (side(candidate) === side(pair[1 - end]) || candidate === pair[end]) continue;
+          link[field] = indexOf(candidate);
+          if (feasible()) {
+            pair[end] = candidate;
+            return true;
+          }
+        }
+        link[field] = original;
+      }
     }
+    return false;
+  }
+  if (!feasible() && !repair()) return fewerRooms();
+
+  // 7. Keep the original shuffle order for ordinary edges.
+  const join = disjointSets(N);
+  for (const { u, v } of links) join(u, v);
+  const treeEdges = new Set();
+  for (const { u, v, room } of rng.shuffle([...edges, ...links])) {
+    if (!room && join(u, v)) treeEdges.add(`${u},${v}`);
   }
 
   // 8. Build MazeGrid: passage cells get walls from tree; room cells all walls
@@ -376,7 +347,8 @@ function generateSquaresMazeRoomsFirst(opts) {
     seed,
     ageRange,
     preset: { ...preset, cellSize: effectiveCellSize },
-    algorithm: algo,
+    algorithm: 'kruskal',
+    generationRevision: 2,
     rows: outerGrid.rows,
     cols: outerGrid.cols,
   };
@@ -392,7 +364,7 @@ function generateSquaresMazeRoomsFirst(opts) {
  * @returns {object} Maze object with layout: 'squares', outerGrid, roomsGrid, start, finish, seed, ageRange, preset, algorithm
  */
 export function generateSquaresMaze(config) {
-  const { ageRange, seed, algorithm } = config;
+  const { ageRange, seed = generateSeed(), algorithm } = config;
   const preset = getDifficultyPreset(ageRange);
   const algo = algorithm ?? preset.algorithm;
 
@@ -421,7 +393,6 @@ export function generateSquaresMaze(config) {
       roomSubSize,
       seed,
       ageRange,
-      algorithm: algo,
       effectiveCellSize,
       preset,
     });

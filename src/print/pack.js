@@ -8,6 +8,7 @@
 import { generateMazes } from '../maze/generator.js';
 import { generateOrganicMaze } from '../maze/organic-generator.js';
 import { generatePolarMazes } from '../maze/polarGenerator.js';
+import { generateBridgeMaze } from '../maze/bridges.js';
 import { generateSquaresMaze } from '../maze/rooms-generator.js';
 import {
   DEFAULT_QUANTITY,
@@ -29,7 +30,7 @@ function clampQuantity(quantity) {
 
 function filenameFor(mazeStyle, ageRange, count) {
   if (mazeStyle === 'circular') return `mazes-circular-${ageRange}-${count}pk.pdf`;
-  if (mazeStyle === 'squares') return `mazes-squares-${ageRange}-${count}pk.pdf`;
+  if (['squares', 'bridges', 'mix'].includes(mazeStyle)) return `mazes-${mazeStyle}-${ageRange}-${count}pk.pdf`;
   if (isOrganicStyle(mazeStyle)) return `mazes-${mazeStyle}-${ageRange}-${count}pk.pdf`;
   return `mazes-${ageRange}-${count}pk.pdf`;
 }
@@ -46,10 +47,11 @@ function generateStylePack({ ageRange, mazeStyle, quantity, baseSeed }) {
     });
     return { mazes, baseSeed, ageRange, quantity: mazes.length };
   }
-  if (mazeStyle === 'squares') {
+  if (mazeStyle === 'squares' || mazeStyle === 'bridges') {
+    const generate = mazeStyle === 'squares' ? generateSquaresMaze : generateBridgeMaze;
     const mazes = [];
     for (let i = 0; i < quantity; i++) {
-      mazes.push(generateSquaresMaze({ ageRange, seed: baseSeed + i }));
+      mazes.push(generate({ ageRange, seed: baseSeed + i }));
     }
     return { mazes, baseSeed, ageRange, quantity: mazes.length };
   }
@@ -76,27 +78,33 @@ function generateStylePack({ ageRange, mazeStyle, quantity, baseSeed }) {
  * @param {string} config.mazeStyle
  * @param {number} config.quantity
  * @param {number} config.baseSeed
+ * @param {boolean} [config.mixStyles]
  * @param {boolean} [config.includeCurrent]
  * @param {object | null} [config.currentMaze]
  */
 export function assemblePrintPack(config) {
   const quantity = clampQuantity(config.quantity);
-  const built = generateStylePack({
-    ageRange: config.ageRange,
-    mazeStyle: config.mazeStyle,
-    quantity,
-    baseSeed: config.baseSeed,
-  });
+  const { ageRange, mazeStyle, baseSeed } = config;
+  const printable = ['classic', 'bridges', 'circular', 'squares', 'jagged', 'curvy'];
+  if (!printable.includes(mazeStyle) || (config.includeCurrent && config.currentMaze?.layout === 'sphere')) {
+    throw new Error('Choose a printable style');
+  }
+  const rotation = [mazeStyle, ...printable.filter(style => style !== mazeStyle)];
+  const pageStyles = Array.from({ length: quantity }, (_, i) =>
+    config.mixStyles ? rotation[i % rotation.length] : mazeStyle);
+  const mazes = config.mixStyles
+    ? pageStyles.map((style, i) => generateStylePack({
+      ageRange, mazeStyle: style, quantity: 1, baseSeed: baseSeed + i,
+    }).mazes[0])
+    : generateStylePack({ ageRange, mazeStyle, quantity, baseSeed }).mazes;
   const include = Boolean(config.includeCurrent && config.currentMaze);
-  const mazes = include ? built.mazes.slice() : built.mazes;
   if (include) mazes[0] = config.currentMaze;
   return {
     mazes,
-    baseSeed: built.baseSeed,
-    ageRange: built.ageRange,
+    baseSeed, ageRange, pageStyles,
     quantity: mazes.length,
     includedCurrent: include,
     styleForPdf: config.mazeStyle === 'circular' ? 'classic' : config.mazeStyle,
-    filename: filenameFor(config.mazeStyle, config.ageRange, mazes.length),
+    filename: filenameFor(config.mixStyles ? 'mix' : mazeStyle, ageRange, mazes.length),
   };
 }

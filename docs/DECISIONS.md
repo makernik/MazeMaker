@@ -4,6 +4,40 @@ Architectural and design decisions for the Printable Maze Generator.
 
 ---
 
+## D-036 — Move the globe between strokes (2026-12-28)
+
+The phone test found reversed drags after a few moves. The old rim handler turned the camera for every pointer sample, even when the marker was stuck at a wall. It also changed the up vector while OrbitControls kept its original polar axis. The resulting motion depended on event frequency and could reverse across a pole.
+
+Assume a drag from the current marker means draw and a drag elsewhere means move the globe under the finger. Lock the gesture until lift or cancel. Keep the camera fixed throughout a stroke. In Auto, a legal move into the outer third of the view brings the marker back to center once on release. Stop the short transition on new input and respect reduced motion. Preserve camera orientation relative to the globe while following the marker. Use screen-relative rotation with no polar clamp or residual spin. Keep deliberate tap backtracking, manual Draw and Spin, and pinch and wheel zoom. Pinching cancels the one-finger gesture until both fingers lift. Reserve two lines for phone status messages to keep the globe stationary as the hint changes.
+
+## D-035 — Portable road trip build (2026-12-28)
+
+Assume a laptop may have no service on a trip. Keep the normal Vite build and its lazy Sphere import. Offer a separate, larger single HTML file that includes WebGL, PDF generation, fonts, the brand mark and notices. Generate it on demand outside the Pages deployment. No cache, install, or server is needed. If browser storage is blocked, use the default level and style. The six-page Medium packet is a sample and families can choose the level and page count themselves.
+
+## D-034 — First expedition rules (2026-12-28)
+
+Assume players choosing Expedition want a goal beyond reaching the green pin. Use one shortcut spanning part of the original solution and keep at least two thirds of the original distance. Check that removing the new passage restores the longer route. Require three gold beacons in any order, including a side trip when possible, before finishing. The mode itself is optional and the standard game has no collection requirement. A beacon doubles as a checkpoint. A single visible red X returns the player to the last beacon or Start and then disarms. It must be possible to collect everything and finish without touching it. Start over resets discovery. Changing wall appearance and rotating the globe preserve progress. Revisit beacon count and guidance after phone playtesting.
+
+## D-033 — Road trip mix (2026-12-28)
+
+Keep single-style packs as the default. Offer a checkbox to rotate through the six printable styles at one selected level. Begin with the selected style and optionally reuse the exact current maze. Preserve stable per-page seeds and keep gameplay ink out of the PDF. Use one line of instructions for crossings. Assume US Letter and monochrome home printing.
+
+## D-032 — Sphere expedition is optional (2026-12-28)
+
+The owner asked to develop the features in the foundation review while preserving road-trip printing. Assume the existing single-route game remains the default. Limit intentional cycles to an explicitly selected, play-only Sphere expedition. Keep discovery and checkpoint state in memory. Give a visible, one-use hazard a safe bypass. No timers, currency or penalties across games. Keep the same seeded maze when changing the wall appearance.
+
+## D-031 — One set of playable passages (2026-12-28)
+
+Extend D-010 and D-020. Use stable cell and passage keys for graph checks, route searches and legal moves. Geometry can offer a candidate move but only an open connection permits it. Finish and the active objectives decide completion. Keep traditional hints anchored to the furthest correct junction and guide exploration from the player’s current position. Crossing lanes have separate identities at the same coordinates. Assume grid bridges are the first printable crossover. Shared canvas and PDF geometry must show both lanes in black and white.
+
+## D-030 — Squares generation revision 2 and packet validation (2026-12-28)
+
+The original two-door rooms were optional during Kruskal and always open during play. Even Intro seed 5 let a player finish via an unrecognized second route. Reserve actual room connections before ordinary corridors. Check that required links are acyclic and all candidates together can connect the board. Repair a door in a stable order or reduce the room count within a fixed bound. Never publish an invalid layout. Changed seeds in Squares are intentional. Keep the other traditional algorithms and random order stable.
+
+Use the expanded room cells for solving and certification. Count each undirected edge once. A printed board must have reciprocal edges, a single component and one fewer passage than playable cells. Preserve the 1–10 page US Letter pack and optional identical first page from D-028. Omit time-varying PDF metadata so identical input produces identical output.
+
+---
+
 ## D-029 — Sphere mazes are play-only 3D (2026-12-28)
 
 **Context:** S1 added a geodesic Sphere maze backend. Players need to generate and solve those mazes in the browser. Sphere geometry does not map onto the US Letter print sheet.

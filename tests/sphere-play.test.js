@@ -2,14 +2,17 @@
  * Sphere play model, cell tracing, tap-ahead, and preference wiring.
  */
 
+import { PerspectiveCamera, Vector3 } from 'three';
+import { createSphereCamera } from '../src/play/sphere-camera.js';
 import { describe, it, expect } from 'vitest';
-import { generateSphereMaze } from '../src/maze/sphere-generator.js';
+import { generateSphereMaze, restyleSphereMaze } from '../src/maze/sphere-generator.js';
 import { createPlayState, applySphereCell, tapSphereCell, traceSpherePoint, clearPath } from '../src/play/session.js';
 import {
   isInSphereRim,
   isNearTraceTip,
   sampleSphereArc,
   shouldDrawPointer,
+  surfacePath,
   unbranchedAdvance,
 } from '../src/play/sphere-controls.js';
 import { playConfigKey } from '../src/play/config.js';
@@ -126,9 +129,12 @@ describe('sphere controls helpers', () => {
     expect(unbranchedAdvance(neighbors, ['0', '1'], '7')).toEqual([]);
   });
 
-  it('grabs within 40px of the tip and treats the outer 18% as rim', () => {
+  it('grabs within 40px of the tip and follows the outer third on release', () => {
     expect(isNearTraceTip(10, 10, { x: 40, y: 10 })).toBe(true);
     expect(isNearTraceTip(10, 10, { x: 60, y: 10 })).toBe(false);
+    expect(isInSphereRim(81, 50, { x: 50, y: 50 }, 50)).toBe(false);
+    expect(isInSphereRim(85, 50, { x: 50, y: 50 }, 50)).toBe(true);
+    expect(isInSphereRim(109, 50, { x: 50, y: 50 }, 50)).toBe(true);
     expect(isInSphereRim(95, 50, { x: 50, y: 50 }, 50)).toBe(true);
     expect(isInSphereRim(50, 50, { x: 50, y: 50 }, 50)).toBe(false);
   });
@@ -163,5 +169,80 @@ describe('sphere preferences and config', () => {
   it('includes wall style in the sphere play key', () => {
     expect(playConfigKey('4-5', 'sphere', 'curved')).toBe('4-5|sphere|curved');
     expect(playConfigKey('4-5', 'classic')).toBe('4-5|classic');
+  });
+});
+
+it('restyles the same board without moving the endpoints or touching passages', () => {
+  const maze = playSphere(11).maze;
+  const curved = restyleSphereMaze(maze, 'curved');
+  expect(curved.graph).toBe(maze.graph);
+  expect(curved.startId).toBe(maze.startId);
+  expect(curved.finishId).toBe(maze.finishId);
+  expect(curved.polylines).toEqual(playSphere(11, 'curved').maze.polylines);
+  expect(restyleSphereMaze(curved, 'jagged').polylines).toEqual(maze.polylines);
+});
+
+it.each([3, 4, 5, 6])('keeps the entire lifted trace outside the globe at frequency %i', frequency => {
+  const {graph} = generateSphereMaze({frequency,seed:11});
+  let min = Infinity;
+  for (const a of graph.nodes) for (const b of a.neighbors) {
+    if (a.id >= b || graph.hasWall(a.id,b)) continue;
+    const points = surfacePath([a, graph.getNode(b)]);
+    for (let i = 1; i < points.length; i++) {
+      const p = points[i - 1], q = points[i];
+      min = Math.min(min, Math.hypot(p.x+q.x, p.y+q.y, p.z+q.z) * 1.008 / 2);
+    }
+  }
+  expect(min).toBeGreaterThan(1);
+});
+
+describe('Sphere camera in screen coordinates', () => {
+  const size = 360;
+
+  function createView() {
+    const camera = new PerspectiveCamera(42, 1, 0.1, 20);
+    const nav = createSphereCamera(camera, () => {});
+    nav.reset(new Vector3(0, 0, 3.1));
+    return { camera, nav };
+  }
+
+  it.each([-1, 1])('keeps drags aligned through a full vertical revolution (%s)', sign => {
+    const { camera, nav } = createView();
+    const pixels = 2.1 * Math.tan(21 * Math.PI / 180);
+    for (let turn = 0; turn < 24; turn++) {
+      nav.spin(0, sign * Math.PI * size / (24 * pixels), size);
+      for (const [dx, dy] of [[20, 0], [-20, 0], [0, 20], [0, -20]]) {
+        const point = camera.position.clone().normalize();
+        nav.spin(dx, dy, size);
+        point.project(camera);
+        expect(point.x * size / 2).toBeCloseTo(dx, 0);
+        expect(-point.y * size / 2).toBeCloseTo(dy, 0);
+        nav.spin(-dx, -dy, size);
+      }
+    }
+    expect(camera.position.z).toBeCloseTo(3.1, 8);
+  });
+
+  it('keeps heading over the pole, holds zoom and cancels a pending follow on new input', () => {
+    const { camera, nav } = createView();
+    nav.zoom(2);
+    const distance = camera.position.length();
+    nav.center(new Vector3(0, 1, 0));
+    const up = camera.up.clone();
+    nav.center(new Vector3(0, 1, -0.12));
+    expect(camera.up.dot(up)).toBeGreaterThan(0.99);
+    expect(camera.position.length()).toBeCloseTo(distance);
+    nav.center(new Vector3(1, 0, 0), true);
+    nav.stop();
+    const stable = camera.position.clone();
+    nav.advance(performance.now() + 500);
+    expect(camera.position).toEqual(stable);
+    nav.center(new Vector3(1, 0, 0), true);
+    nav.advance(performance.now() + 500);
+    expect(camera.position.x).toBeCloseTo(distance);
+    nav.zoom(1000);
+    expect(camera.position.length()).toBeCloseTo(1.62);
+    nav.zoom(0.001);
+    expect(camera.position.length()).toBeCloseTo(4.4);
   });
 });

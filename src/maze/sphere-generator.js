@@ -4,6 +4,7 @@
  */
 
 import { createRng, generateSeed } from '../utils/rng.js';
+import { addExpeditionRoute } from './expedition.js';
 import { getDifficultyPreset } from '../utils/constants.js';
 import {
   add3,
@@ -34,6 +35,7 @@ const GREAT_CIRCLE_STEP = 0.035;
  * @param {string} [config.ageRange]
  * @param {number} [config.seed]
  * @param {string} [config.wallStyle] - 'jagged' | 'curved'
+ * @param {boolean} [config.expedition] - opt in to alternate paths and discovery
  * @param {number} [config.frequency] - optional override of the age-range frequency
  * @returns {object} Sphere maze object
  */
@@ -55,8 +57,8 @@ export function generateSphereMaze(config = {}) {
   const startId = graph.chooseStartFacingCamera();
   const finishId = chooseFarthestFinish(graph, startId);
 
-  const geomRng = createRng((seed ^ GEOMETRY_SEED_XOR) >>> 0);
-  const geometry = buildWallGeometry(graph, geomRng, style);
+  const expedition = config.expedition ? addExpeditionRoute(graph, startId, finishId, seed) : null;
+  const geometry = wallGeometry(graph, seed, style);
 
   const cells = graph.nodes.map((node) => ({
     id: node.id,
@@ -69,6 +71,7 @@ export function generateSphereMaze(config = {}) {
 
   return {
     layout: 'sphere',
+    ...(expedition && { expedition }),
     wallStyle: style,
     graph,
     nodes: graph.nodes,
@@ -87,6 +90,16 @@ export function generateSphereMaze(config = {}) {
     ageRange,
     algorithm: 'recursive-backtracker',
   };
+}
+
+function wallGeometry(graph, seed, style) {
+  return buildWallGeometry(graph, createRng((seed ^ GEOMETRY_SEED_XOR) >>> 0), style);
+}
+
+// Geometry has its own seed stream. Never reroll, re-carve or reset play.
+export function restyleSphereMaze(maze, style) {
+  if (style === maze.wallStyle || !WALL_STYLES.has(style)) return maze;
+  return { ...maze, wallStyle: style, ...wallGeometry(maze.graph, maze.seed, style) };
 }
 
 function carveDFS(graph, rng) {
@@ -296,11 +309,10 @@ function polylineHonorsClearance(points, graph, minClearance) {
 }
 
 function nearestCenterDistance(point, graph) {
-  let best = Infinity;
-  for (const node of graph.nodes) {
-    best = Math.min(best, angularDistance(point, node));
-  }
-  return best;
+  // Unit vectors. The largest dot product is the closest center.
+  let best = -1;
+  for (const node of graph.nodes) best = Math.max(best, dot3(point, node));
+  return Math.acos(Math.min(1, best));
 }
 
 /**
@@ -326,7 +338,7 @@ export function minWallCenterClearance(maze) {
  */
 export function minCorridorClearance(maze) {
   const graph = maze.graph;
-  let best = Infinity;
+  let best = -1;
   for (const node of graph.nodes) {
     for (const nid of node.neighbors) {
       if (nid < node.id || graph.hasWall(node.id, nid)) continue;
@@ -342,13 +354,13 @@ export function minCorridorClearance(maze) {
             continue;
           }
           for (const q of line.points) {
-            best = Math.min(best, angularDistance(p, q));
+            best = Math.max(best, dot3(p, q));
           }
         }
       }
     }
   }
-  return best;
+  return Math.acos(Math.min(1, best));
 }
 
 export function sphereEdgeKey(a, b) {

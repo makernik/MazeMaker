@@ -3,12 +3,14 @@
  * which itself loads only after Sphere mode is selected.
  */
 
+import { createSphereCamera } from './sphere-camera.js';
 import { locateSphere } from './locate.js';
 import { currentHintKeys } from './session.js';
 import {
   isInSphereRim,
   isNearTraceTip,
   shouldDrawPointer,
+  surfacePath,
 } from './sphere-controls.js';
 
 const SPHERE_COLOR = 0xe9e4da;
@@ -30,24 +32,25 @@ const PIN_RADIUS = 1.03;
  */
 export async function createSphereView(container, handlers = {}) {
   const THREE = await import('three');
-  const { OrbitControls } = await import('three/addons/controls/OrbitControls.js');
   const { Line2 } = await import('three/addons/lines/Line2.js');
   const { LineMaterial } = await import('three/addons/lines/LineMaterial.js');
   const { LineGeometry } = await import('three/addons/lines/LineGeometry.js');
 
+  const { LineSegments2 } = await import('three/addons/lines/LineSegments2.js');
+  const { LineSegmentsGeometry } = await import('three/addons/lines/LineSegmentsGeometry.js');
   const canvas = document.createElement('canvas');
   canvas.id = 'sphere-canvas';
   canvas.className = 'sphere-canvas';
   canvas.setAttribute('aria-label', 'Sphere maze. Draw a path from Start to Finish.');
   canvas.tabIndex = 0;
-  container.appendChild(canvas);
 
   const renderer = new THREE.WebGLRenderer({
     canvas,
     antialias: true,
-    alpha: false,
+    alpha: true,
     powerPreference: 'low-power',
   });
+  container.appendChild(canvas);
   renderer.setClearColor(SPHERE_COLOR, 1);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
 
@@ -62,7 +65,9 @@ export async function createSphereView(container, handlers = {}) {
   key.position.set(2.1, 2.8, 2.6);
   const fill = new THREE.DirectionalLight(0xe9e4da, 0.55);
   fill.position.set(-2.4, -0.6, 1.2);
-  scene.add(hemi, key, fill);
+  // Keep the illuminated face toward the viewer even at the far pole.
+  camera.add(key, fill);
+  scene.add(hemi, camera);
 
   const globe = new THREE.Mesh(
     new THREE.SphereGeometry(1, 64, 48),
@@ -78,17 +83,7 @@ export async function createSphereView(container, handlers = {}) {
   const pinGroup = new THREE.Group();
   scene.add(wallGroup, traceGroup, hintGroup, pinGroup);
 
-  const controls = new OrbitControls(camera, canvas);
-  controls.enableDamping = true;
-  controls.dampingFactor = 0.08;
-  controls.enablePan = false;
-  controls.minDistance = 1.62;
-  controls.maxDistance = 4.4;
-  controls.rotateSpeed = 0.82;
-  controls.zoomSpeed = 0.65;
-  controls.touches.ONE = THREE.TOUCH.ROTATE;
-  controls.touches.TWO = THREE.TOUCH.DOLLY_PAN;
-  controls.target.set(0, 0, 0);
+  const navigation = createSphereCamera(camera, requestFrame);
 
   const raycaster = new THREE.Raycaster();
   const pointerNdc = new THREE.Vector2();
@@ -100,14 +95,8 @@ export async function createSphereView(container, handlers = {}) {
   let frame = 0;
   let disposed = false;
   let pointerMode = 'auto';
-  let drawing = false;
-  let spinning = false;
-  let lastHit = null;
-  let lastPointer = null;
-  let pointerDownAt = 0;
-  let pointerDownPos = null;
-  let activePointers = new Set();
-  let moved = false;
+  let gesture = null;
+  const pointers = new Map();
 
   const wallMaterial = new LineMaterial({
     color: WALL_COLOR,
@@ -125,6 +114,7 @@ export async function createSphereView(container, handlers = {}) {
     linewidth: 4.4,
     worldUnits: false,
   });
+  const historyMaterial = new LineMaterial({ color: 0x458581, linewidth: 3.3 });
   const hintMaterial = new LineMaterial({
     color: HINT_COLOR,
     linewidth: 2.4,
@@ -142,19 +132,23 @@ export async function createSphereView(container, handlers = {}) {
     renderer.setPixelRatio(dpr);
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
+    camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(21)) / Math.min(1, camera.aspect)));
     camera.updateProjectionMatrix();
     wallMaterial.resolution.set(width * dpr, height * dpr);
     traceMaterial.resolution.set(width * dpr, height * dpr);
     solvedMaterial.resolution.set(width * dpr, height * dpr);
+    historyMaterial.resolution.set(width * dpr, height * dpr);
     hintMaterial.resolution.set(width * dpr, height * dpr);
     canvas.style.width = `${width}px`;
     canvas.style.height = `${height}px`;
+    requestFrame();
     return { width, height };
   }
 
   function disposeObject(object) {
     object.traverse((child) => {
-      if (child.geometry) child.geometry.dispose();
+      child.geometry?.dispose();
+      if (child.isMesh && !child.isLineSegments2) child.material?.dispose();
     });
   }
 
@@ -187,10 +181,16 @@ export async function createSphereView(container, handlers = {}) {
   function rebuildWalls() {
     clearGroup(wallGroup);
     if (!maze) return;
-    for (let i = 0; i < maze.polylines.length; i++) {
-      const line = makeLine(maze.polylines[i].points, WALL_RADIUS, wallMaterial);
-      if (line) wallGroup.add(line);
+    // Each wall is a separate polyline. Batch disjoint pairs in one draw call.
+    const segments = [];
+    for (const { points } of maze.polylines) {
+      for (let i = 1; i < points.length; i++) {
+        segments.push(...scaledPoints([points[i - 1], points[i]], WALL_RADIUS));
+      }
     }
+    const geometry = new LineSegmentsGeometry();
+    geometry.setPositions(segments);
+    wallGroup.add(new LineSegments2(geometry, wallMaterial));
   }
 
   function pinMesh(node, color) {
@@ -211,6 +211,42 @@ export async function createSphereView(container, handlers = {}) {
     return group;
   }
 
+  // Local +Z is the surface normal. A diamond and a cross remain
+  // distinguishable even when the player cannot tell their colors apart.
+  function badge(id, kind) {
+    const normal = new THREE.Vector3().copy(maze.graph.getNode(Number(id)));
+    const group = new THREE.Group();
+    const r = Math.min(0.063, maze.cellRadius * 0.49);
+    group.position.copy(normal).multiplyScalar(1.014);
+    group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
+    const part = (geometry, color, z = 0) => {
+      const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color }));
+      mesh.position.z = z;
+      group.add(mesh);
+      return mesh;
+    };
+    if (kind === 'trap') {
+      part(new THREE.CircleGeometry(r, 32), 0xaf372a);
+      for (const sign of [-1, 1]) {
+        part(new THREE.BoxGeometry(r * 1.48, r * 0.32, r * 0.18), 0xfffaf2, 0.002).rotation.z = sign * Math.PI / 4;
+      }
+    } else {
+      const lit = kind === 'lit';
+      part(new THREE.CircleGeometry(r, 32), lit ? 0x19665f : 0x69400d);
+      const jewel = new THREE.Mesh(
+        new THREE.OctahedronGeometry(r * 0.86),
+        new THREE.MeshStandardMaterial({
+          color: lit ? 0x5bd6c3 : 0xffbb22, emissive: lit ? 0x136154 : 0x9f4900,
+          roughness: 0.32, flatShading: true,
+        }),
+      );
+      jewel.position.z = 0.006;
+      group.add(jewel);
+      part(new THREE.RingGeometry(r * 1.1, r * 1.23, 32), lit ? 0x19665f : 0x87521f);
+    }
+    return group;
+  }
+
   function rebuildPins() {
     clearGroup(pinGroup);
     if (!maze) return;
@@ -218,6 +254,11 @@ export async function createSphereView(container, handlers = {}) {
     const finish = maze.graph.getNode(maze.finishId);
     if (start) pinGroup.add(pinMesh(start, WALL_COLOR));
     if (finish) pinGroup.add(pinMesh(finish, SOLVED_COLOR));
+    if (maze.expedition) {
+      const { found, spent } = playState.exploration;
+      for (const id of maze.expedition.beacons) pinGroup.add(badge(id, found.has(id) ? 'lit' : 'beacon'));
+      if (!spent) pinGroup.add(badge(maze.expedition.trap, 'trap'));
+    }
   }
 
   function tracePoints() {
@@ -228,24 +269,46 @@ export async function createSphereView(container, handlers = {}) {
     });
   }
 
+  function drawHistory() {
+    const segments = [];
+    for (const edge of playState.exploration.passages) {
+      const points = surfacePath(edge.split('|').map(playState.topology.center));
+      for (let i = 1; i < points.length; i++) {
+        segments.push(...scaledPoints([points[i - 1], points[i]], TRACE_RADIUS - 0.003));
+      }
+    }
+    if (!segments.length) return;
+    const geometry = new LineSegmentsGeometry();
+    geometry.setPositions(segments);
+    traceGroup.add(new LineSegments2(geometry, historyMaterial));
+  }
+
   function rebuildTrace() {
     clearGroup(traceGroup);
     clearGroup(hintGroup);
     if (!maze || !playState) return;
     const points = tracePoints();
-    if (points.length === 1) {
+    if (playState.exploration) drawHistory();
+    if (points.length > 0) {
       const marker = new THREE.Mesh(
         new THREE.SphereGeometry(0.028, 14, 10),
         new THREE.MeshLambertMaterial({
           color: playState.trace.solved ? SOLVED_COLOR : TRACE_COLOR,
         }),
       );
-      const p = points[0];
-      marker.position.set(p.x * TRACE_RADIUS, p.y * TRACE_RADIUS, p.z * TRACE_RADIUS);
+      const p = points.at(-1);
+      marker.position.copy(p).multiplyScalar(1.024);
       traceGroup.add(marker);
-    } else if (points.length > 1) {
+      const radius = Math.min(0.077, maze.cellRadius * 0.7);
+      const ring = new THREE.Mesh(new THREE.RingGeometry(radius * 0.83, radius, 36),
+        new THREE.MeshBasicMaterial({ color: 0xba502a }));
+      ring.position.copy(p).multiplyScalar(1.018);
+      ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), marker.position.clone().normalize());
+      traceGroup.add(ring);
+    }
+    if (points.length > 1) {
       const material = playState.trace.solved ? solvedMaterial : traceMaterial;
-      const line = makeLine(points, TRACE_RADIUS, material);
+      const line = makeLine(surfacePath(points), TRACE_RADIUS, material);
       if (line) traceGroup.add(line);
     }
 
@@ -255,7 +318,7 @@ export async function createSphereView(container, handlers = {}) {
         const node = maze.graph.getNode(Number(key));
         return { x: node.x, y: node.y, z: node.z };
       });
-      const hint = makeLine(hintPts, TRACE_RADIUS, hintMaterial);
+      const hint = makeLine(surfacePath(hintPts), TRACE_RADIUS + 0.005, hintMaterial);
       if (hint) hintGroup.add(hint);
     }
   }
@@ -264,6 +327,8 @@ export async function createSphereView(container, handlers = {}) {
     if (!maze) return null;
     const node = maze.graph.getNode(Number(id));
     if (!node) return null;
+    // A point on the hidden side can project under the finger too.
+    if (camera.position.dot(node) <= 1) return null;
     projected.set(node.x, node.y, node.z).project(camera);
     const rect = canvas.getBoundingClientRect();
     return {
@@ -280,15 +345,16 @@ export async function createSphereView(container, handlers = {}) {
     return maze ? String(maze.startId) : null;
   }
 
-  function sphereScreen() {
+  function followTip() {
+    const tip = projectCell(tipCellId());
     const rect = canvas.getBoundingClientRect();
-    projected.set(0, 0, 0).project(camera);
-    const cx = (projected.x * 0.5 + 0.5) * rect.width;
-    const cy = (-projected.y * 0.5 + 0.5) * rect.height;
-    projected.set(1, 0, 0).project(camera);
-    const rx = (projected.x * 0.5 + 0.5) * rect.width;
-    const radius = Math.abs(rx - cx) || Math.min(rect.width, rect.height) * 0.38;
-    return { center: { x: cx, y: cy }, radius, rect };
+    const center = { x: rect.left + rect.width * 0.5, y: rect.top + rect.height * 0.5 };
+    const radius = rect.height * 0.5 * camera.projectionMatrix.elements[5] /
+      Math.sqrt(camera.position.lengthSq() - 1);
+    const visible = Math.min(radius, rect.height * 0.5, rect.width * 0.5);
+    if (tip && !isInSphereRim(tip.x, tip.y, center, visible)) return;
+    const animate = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    navigation.center(maze.graph.getNode(Number(tipCellId())), animate);
   }
 
   function hitSphere(clientX, clientY) {
@@ -303,25 +369,10 @@ export async function createSphereView(container, handlers = {}) {
     return { x: hitPoint.x, y: hitPoint.y, z: hitPoint.z };
   }
 
-  function rotateToward(clientX, clientY) {
-    const { center, radius, rect } = sphereScreen();
-    const localX = clientX - rect.left;
-    const localY = clientY - rect.top;
-    if (!isInSphereRim(localX, localY, center, radius)) return;
-    const hit = hitSphere(clientX, clientY);
-    if (!hit) return;
-    const camDir = camera.position.clone().normalize();
-    const target = new THREE.Vector3(hit.x, hit.y, hit.z);
-    const axis = new THREE.Vector3().crossVectors(camDir, target);
-    if (axis.lengthSq() < 1e-8) return;
-    axis.normalize();
-    const dist = Math.hypot(localX - center.x, localY - center.y);
-    const t = Math.min(1, Math.max(0, (dist / radius - (1 - 0.18)) / 0.18));
-    const angle = 0.045 * t;
-    camera.position.applyAxisAngle(axis, angle);
-    camera.up.applyAxisAngle(axis, angle);
-    camera.lookAt(0, 0, 0);
-    controls.update();
+  function recenter() {
+    if (!maze) return;
+    gesture = null;
+    navigation.center(maze.graph.getNode(Number(tipCellId())));
   }
 
   function updateDataset() {
@@ -336,113 +387,134 @@ export async function createSphereView(container, handlers = {}) {
     if (start) {
       canvas.dataset.startX = start.x.toFixed(1);
       canvas.dataset.startY = start.y.toFixed(1);
+    } else {
+      delete canvas.dataset.startX;
+      delete canvas.dataset.startY;
     }
     if (finish) {
       canvas.dataset.finishX = finish.x.toFixed(1);
       canvas.dataset.finishY = finish.y.toFixed(1);
+    } else {
+      delete canvas.dataset.finishX;
+      delete canvas.dataset.finishY;
     }
     if (tip) {
       canvas.dataset.tipX = tip.x.toFixed(1);
       canvas.dataset.tipY = tip.y.toFixed(1);
+    } else {
+      delete canvas.dataset.tipX;
+      delete canvas.dataset.tipY;
     }
     canvas.dataset.traceLength = String(playState?.trace?.stack?.length ?? 0);
     canvas.dataset.solved = playState?.trace?.solved ? 'true' : 'false';
   }
 
-  function tick() {
+  function requestFrame() {
+    if (!disposed && !frame) frame = requestAnimationFrame(tick);
+  }
+
+  function tick(now) {
+    frame = 0;
     if (disposed) return;
-    frame = requestAnimationFrame(tick);
-    controls.update();
+    navigation.advance(now);
     renderer.render(scene, camera);
     updateDataset();
   }
 
+  // The first pointer owns the stroke or spin. A second switches to pinch
+  // and neither can resume drawing until all contacts lift.
+  const pointOf = event => ({ x: event.clientX, y: event.clientY });
+  const separation = () => {
+    const [a, b] = pointers.values();
+    return Math.hypot(a.x - b.x, a.y - b.y);
+  };
+
   function onPointerDown(event) {
-    if (disposed || !maze) return;
-    activePointers.add(event.pointerId);
-    if (activePointers.size >= 2) {
-      drawing = false;
-      spinning = true;
-      controls.enabled = true;
-      lastHit = null;
-      return;
-    }
-    const hit = hitSphere(event.clientX, event.clientY);
-    const tipScreen = projectCell(tipCellId());
-    const localTip = tipScreen
-      ? { x: tipScreen.x, y: tipScreen.y }
-      : null;
+    if (disposed || !maze || event.button !== 0) return;
+    if (event.cancelable) event.preventDefault();
+    navigation.stop();
+    canvas.setPointerCapture(event.pointerId);
+    const point = pointOf(event);
+    pointers.set(event.pointerId, point);
+    gesture = null;
+    if (pointers.size !== 1) return;
+
+    const tip = tipCellId();
+    const screen = projectCell(tip);
+    const hit = hitSphere(point.x, point.y);
     const draw = shouldDrawPointer({
       mode: pointerMode,
-      nearTip: isNearTraceTip(event.clientX, event.clientY, localTip),
+      nearTip: isNearTraceTip(point.x, point.y, screen),
       onSphere: Boolean(hit),
     });
-    pointerDownAt = performance.now();
-    pointerDownPos = { x: event.clientX, y: event.clientY };
-    moved = false;
-    lastPointer = { x: event.clientX, y: event.clientY };
-    if (draw) {
-      drawing = true;
-      spinning = false;
-      controls.enabled = false;
-      lastHit = hit;
-      canvas.setPointerCapture(event.pointerId);
-      if (event.cancelable) event.preventDefault();
-      if (hit && handlers.onTracePoint) handlers.onTracePoint(hit, lastHit, 'start');
-    } else {
-      drawing = false;
-      spinning = Boolean(hit);
-      controls.enabled = true;
-    }
+    // A finger may land off center or cover another cell. Anchor an Auto
+    // stroke to the actual tip. A deliberate tap still uses the tapped cell.
+    const grab = draw && pointerMode === 'auto';
+    gesture = {
+      draw, tip, origin: point, time: performance.now(), moved: false,
+      offsetX: grab ? screen.x - point.x : 0,
+      offsetY: grab ? screen.y - point.y : 0,
+      lastHit: grab ? playState.topology.center(tip) : hit,
+    };
   }
 
   function onPointerMove(event) {
-    if (disposed || !maze) return;
-    if (lastPointer) {
-      const dx = event.clientX - lastPointer.x;
-      const dy = event.clientY - lastPointer.y;
-      if (Math.hypot(dx, dy) > 3) moved = true;
-    }
-    lastPointer = { x: event.clientX, y: event.clientY };
-    if (!drawing || activePointers.size >= 2) return;
+    const previous = pointers.get(event.pointerId);
+    if (!previous || disposed) return;
     if (event.cancelable) event.preventDefault();
-    const hit = hitSphere(event.clientX, event.clientY);
-    if (hit && handlers.onTracePoint) handlers.onTracePoint(hit, lastHit, 'move');
-    if (hit) lastHit = hit;
-    rotateToward(event.clientX, event.clientY);
+    const point = pointOf(event);
+    const span = pointers.size === 2 ? separation() : 0;
+    pointers.set(event.pointerId, point);
+    if (span > 0) navigation.zoom(separation() / span);
+
+    const active = gesture;
+    if (!active) return;
+    const from = active.moved ? previous : active.origin;
+    const dx = point.x - from.x;
+    const dy = point.y - from.y;
+    if (!active.moved && Math.hypot(dx, dy) < 4) return;
+    const starting = !active.moved;
+    active.moved = true;
+    if (!active.draw) {
+      navigation.spin(dx, dy, canvas.getBoundingClientRect().height);
+      return;
+    }
+    if (starting) handlers.onTracePoint?.(active.lastHit, null, 'start');
+    if (gesture !== active) return; // A trap can end the stroke.
+    const hit = hitSphere(point.x + active.offsetX, point.y + active.offsetY);
+    if (hit) handlers.onTracePoint?.(hit, active.lastHit, 'move');
+    active.lastHit = hit;
   }
 
   function onPointerUp(event) {
-    if (disposed) return;
-    activePointers.delete(event.pointerId);
-    const elapsed = performance.now() - pointerDownAt;
-    const tap = !moved && elapsed < 450 && pointerDownPos;
-    if (drawing && tap && handlers.onTapCell) {
+    if (!pointers.delete(event.pointerId)) return;
+    const active = gesture;
+    gesture = null;
+    if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
+    if (!active || event.type !== 'pointerup' || disposed) return;
+    const tap = !active.moved && performance.now() - active.time < 450;
+    if (tap && pointerMode !== 'spin') {
       const hit = hitSphere(event.clientX, event.clientY);
-      if (hit) {
-        const cellId = locateSphere(hit, maze);
-        if (cellId != null) handlers.onTapCell(cellId);
-      }
-    } else if (!drawing && tap && pointerMode !== 'spin' && handlers.onTapCell) {
-      const hit = hitSphere(event.clientX, event.clientY);
-      if (hit) {
-        const cellId = locateSphere(hit, maze);
-        if (cellId != null) handlers.onTapCell(cellId);
-      }
+      if (hit) handlers.onTapCell?.(locateSphere(hit, maze));
     }
-    drawing = false;
-    spinning = false;
-    lastHit = null;
-    controls.enabled = true;
-    if (canvas.hasPointerCapture(event.pointerId)) {
-      canvas.releasePointerCapture(event.pointerId);
-    }
+    // Follow only a legal advance, never a spin, blocked stroke or pinch.
+    if (pointerMode === 'auto' && (active.draw || tap) &&
+        !playState.trace.solved && active.tip !== tipCellId()) followTip();
+  }
+
+  function onWheel(event) {
+    if (event.cancelable) event.preventDefault();
+    if (disposed || pointers.size) return;
+    const scale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? canvas.clientHeight : 1;
+    navigation.zoom(Math.exp(-event.deltaY * scale * 0.001));
   }
 
   canvas.addEventListener('pointerdown', onPointerDown);
   canvas.addEventListener('pointermove', onPointerMove);
   canvas.addEventListener('pointerup', onPointerUp);
   canvas.addEventListener('pointercancel', onPointerUp);
+  canvas.addEventListener('lostpointercapture', onPointerUp);
+  canvas.addEventListener('wheel', onWheel, { passive: false });
   canvas.addEventListener('contextmenu', (event) => event.preventDefault());
 
   const resizeObserver = new ResizeObserver(() => {
@@ -451,20 +523,46 @@ export async function createSphereView(container, handlers = {}) {
   resizeObserver.observe(container);
 
   size();
-  tick();
 
   return {
     canvas,
-    setMaze(nextMaze) {
-      maze = nextMaze;
-      rebuildWalls();
-      rebuildPins();
-      rebuildTrace();
-      size();
-    },
+    recenter,
     setPlayState(nextState) {
+      const newBoard = maze?.graph !== nextState.maze.graph;
+      const wallsChanged = maze !== nextState.maze;
+      const redraw = wallsChanged || playState?.trace !== nextState.trace ||
+        playState?.hintVisible !== nextState.hintVisible;
+      const prior = playState?.exploration;
+      const next = nextState.exploration;
+      const trapped = !newBoard && next?.spent && !prior?.spent;
+      const pinsChanged = newBoard || prior?.spent !== next?.spent || prior?.found !== next?.found;
+      maze = nextState.maze;
       playState = nextState;
-      rebuildTrace();
+      if (newBoard) {
+        gesture = null;
+        pointers.clear();
+        const eye = new THREE.Vector3(0, 0.18, 3.1);
+        if (next) {
+          // Frame the first landmark and Start together, even near the rim.
+          const start = maze.graph.getNode(maze.startId);
+          const beacon = maze.graph.getNode(Number(maze.expedition.beacons[0]));
+          eye.copy(start).add(beacon).setLength(3.1);
+        }
+        navigation.reset(eye);
+        scene.background = next ? null : new THREE.Color(SPHERE_COLOR);
+        renderer.setClearColor(next ? 0x000000 : SPHERE_COLOR, next ? 0 : 1);
+        hintMaterial.color.setHex(next ? 0x164bac : HINT_COLOR);
+        canvas.setAttribute('aria-label', next
+          ? 'Sphere expedition. Collect three gold beacons, avoid the red cross and reach the green pin.'
+          : 'Sphere maze. Draw a path from Start to Finish.');
+      }
+      if (trapped) recenter();
+      if (pinsChanged) rebuildPins();
+      if (wallsChanged) rebuildWalls();
+      if (redraw) {
+        rebuildTrace();
+        requestFrame();
+      }
     },
     setPointerMode(mode) {
       pointerMode = mode === 'draw' || mode === 'spin' ? mode : 'auto';
@@ -484,7 +582,11 @@ export async function createSphereView(container, handlers = {}) {
       canvas.removeEventListener('pointermove', onPointerMove);
       canvas.removeEventListener('pointerup', onPointerUp);
       canvas.removeEventListener('pointercancel', onPointerUp);
-      controls.dispose();
+      canvas.removeEventListener('lostpointercapture', onPointerUp);
+      canvas.removeEventListener('wheel', onWheel);
+      navigation.stop();
+      pointers.clear();
+      gesture = null;
       clearGroup(wallGroup);
       clearGroup(traceGroup);
       clearGroup(hintGroup);
@@ -494,6 +596,7 @@ export async function createSphereView(container, handlers = {}) {
       wallMaterial.dispose();
       traceMaterial.dispose();
       solvedMaterial.dispose();
+      historyMaterial.dispose();
       hintMaterial.dispose();
       renderer.dispose();
       canvas.remove();

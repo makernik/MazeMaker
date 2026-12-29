@@ -19,7 +19,7 @@
             <img src="/brand/horizontal-navy.svg" alt="makernik" width="138" height="32" />
           </a>
           <h1>Maze Generator</h1>
-          <p class="tagline">Printable maze packs for kids</p>
+          <p class="tagline">Play a maze or print a pack</p>
         </header>
 
         <form class="controls" id="maze-form">
@@ -129,6 +129,10 @@
                 <span>Squares</span>
               </label>
               <label class="toggle">
+                <input type="radio" name="maze-style" value="bridges" />
+                <span>Bridges</span>
+              </label>
+              <label class="toggle">
                 <input type="radio" name="maze-style" value="sphere" />
                 <span>Sphere</span>
               </label>
@@ -136,15 +140,21 @@
           </fieldset>
 
           <fieldset class="control-group" id="sphere-wall-fieldset" hidden>
-            <legend>Wall style</legend>
-            <div class="toggle-group" role="radiogroup" aria-label="Sphere wall style">
-              <label class="toggle">
-                <input type="radio" name="sphere-wall" value="jagged" checked />
-                <span>Jagged</span>
-              </label>
-              <label class="toggle">
-                <input type="radio" name="sphere-wall" value="curved" />
-                <span>Curved</span>
+            <legend>Sphere options</legend>
+            <div class="sphere-options">
+              <div class="toggle-group" role="radiogroup" aria-label="Sphere wall style">
+                <label class="toggle">
+                  <input type="radio" name="sphere-wall" value="jagged" checked />
+                  <span>Jagged</span>
+                </label>
+                <label class="toggle">
+                  <input type="radio" name="sphere-wall" value="curved" />
+                  <span>Curved</span>
+                </label>
+              </div>
+              <label class="toggle expedition-option">
+                <input type="checkbox" id="sphere-expedition" name="sphere-game" />
+                <span>Expedition</span>
               </label>
             </div>
           </fieldset>
@@ -232,9 +242,15 @@
         <div class="maze-background" aria-hidden="true"></div>
         <div class="sample-preview">
           <p class="sample-preview__label" id="preview-label">Draw the path</p>
+          <div id="expedition-progress" class="expedition-progress" hidden>
+            <span><span id="beacon-lights" aria-hidden="true"></span> <span id="beacon-count"></span></span>
+            <span id="map-coverage"></span>
+            <span id="trap-state"></span>
+          </div>
           <div class="play-stage" id="play-stage">
             <canvas id="sample-preview-canvas" class="sample-preview__canvas" width="560" height="720" aria-label="Maze. Draw a path from Start to Finish."></canvas>
             <div id="sphere-stage" class="sphere-stage" hidden></div>
+            <button type="button" id="sphere-center" class="sphere-mode-toggle" hidden>Find me</button>
             <button type="button" id="sphere-mode-toggle" class="sphere-mode-toggle" hidden aria-pressed="false">
               Auto
             </button>
@@ -280,6 +296,13 @@
           <span class="print-include__text">
             Include the maze on screen
             <span class="print-include__note" id="include-current-note">The first page matches the maze you are playing.</span>
+          </span>
+        </label>
+        <label class="print-include">
+          <input type="checkbox" id="mix-styles" name="mix-styles" />
+          <span class="print-include__text">
+            Road trip mix
+            <span class="print-include__note">Cycle through six styles at this level, starting with your selection.</span>
           </span>
         </label>
         <button id="generate-btn" type="submit" class="primary-action">
