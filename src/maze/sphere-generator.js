@@ -10,21 +10,18 @@ import {
   add3,
   angularDistance,
   buildSphereGraph,
-  cross3,
   dot3,
   edgeKey,
   frequencyForAgeRange,
   normalize3,
   scale3,
   slerp3,
-  sub3,
   tangentBasis,
 } from './sphere-graph.js';
 
 const WALL_STYLES = new Set(['jagged', 'curved']);
 const GEOMETRY_SEED_XOR = 0x9e3779b9;
 const JAGGED_JITTER_FRACTION = 0.12;
-const CURVE_AMP_FRACTION = 0.16;
 const MIN_CENTER_CLEARANCE_FRACTION = 0.42;
 const GREAT_CIRCLE_STEP = 0.035;
 
@@ -213,28 +210,47 @@ function subdivideGreatCircle(a, b) {
   return points;
 }
 
-function quadraticSphereCurve(a, b, amp, sign) {
-  const mid = slerp3(a, b, 0.5);
-  const along = normalize3(sub3(b, a));
-  const { t1 } = tangentBasis(mid);
-  let perp = cross3(mid, along);
-  if (dot3(perp, perp) < 1e-16) perp = t1;
-  perp = normalize3(perp);
-  const control = normalize3(add3(mid, scale3(perp, Math.tan(amp) * sign)));
-  const omega = angularDistance(a, b);
-  const steps = Math.max(6, Math.ceil(omega / GREAT_CIRCLE_STEP));
-  const points = [];
-  for (let i = 0; i <= steps; i++) {
-    const t = i / steps;
-    const u = 1 - t;
-    const p = {
-      x: u * u * a.x + 2 * u * t * control.x + t * t * b.x,
-      y: u * u * a.y + 2 * u * t * control.y + t * t * b.y,
-      z: u * u * a.z + 2 * u * t * control.z + t * t * b.z,
-    };
-    points.push(normalize3(p));
+// A wall runs from one edge midpoint to the next through a two-wall
+// corner. Split that quadratic at its center so each closed passage still
+// owns one polyline. Forks and loose ends stay at the original vertex.
+function curvedWallGeometry(vertices, edges) {
+  const incident = vertices.map(() => []);
+  const midpoints = edges.map(({ dualA, dualB }) => {
+    const mid = slerp3(vertices[dualA], vertices[dualB], 0.5);
+    incident[dualA].push(mid);
+    incident[dualB].push(mid);
+    return mid;
+  });
+
+  const joints = vertices.slice();
+  function halfWall(id, mid) {
+    const corner = vertices[id];
+    const ends = incident[id];
+    if (ends.length !== 2) return subdivideGreatCircle(corner, mid);
+
+    const other = ends[0] === mid ? ends[1] : ends[0];
+    const steps = Math.max(5, Math.ceil(angularDistance(corner, mid) / GREAT_CIRCLE_STEP));
+    const points = [];
+    for (let i = 0; i <= steps; i++) {
+      const t = 0.5 + 0.5 * i / steps;
+      const u = 1 - t;
+      points.push(normalize3(add3(
+        add3(scale3(other, u * u), scale3(mid, t * t)),
+        scale3(corner, 2 * u * t),
+      )));
+    }
+    joints[id] = points[0];
+    return points;
   }
-  return points;
+
+  const polylines = edges.map(({ cellA, cellB, dualA, dualB }, index) => {
+    const mid = midpoints[index];
+    const points = halfWall(dualA, mid);
+    points.pop(); // Include the common midpoint just once.
+    points.push(...halfWall(dualB, mid).reverse());
+    return { cellA, cellB, points };
+  });
+  return { polylines, dualVertices: joints };
 }
 
 function remainingWallEdges(graph) {
@@ -261,30 +277,20 @@ function buildWallGeometry(graph, rng, wallStyle) {
   const minClearance = cellRadius * MIN_CENTER_CLEARANCE_FRACTION;
   const jittered = jitterDualVertices(graph, rng);
   const wallEdges = remainingWallEdges(graph);
-  const polylines = [];
+  if (wallStyle === 'curved') {
+    const curves = curvedWallGeometry(jittered, wallEdges);
+    // Keep joins shared even on a clearance fallback.
+    if (curves.polylines.every(line => polylineHonorsClearance(line.points, graph, minClearance))) {
+      return { ...curves, cellRadius, minClearance };
+    }
+    return { ...curvedWallGeometry(graph.dualVertices, wallEdges), cellRadius, minClearance };
+  }
 
+  const polylines = [];
   for (const edge of wallEdges) {
-    const a = jittered[edge.dualA];
-    const b = jittered[edge.dualB];
-    let points;
-    if (wallStyle === 'curved') {
-      const edgeLen = angularDistance(a, b);
-      const amp = edgeLen * CURVE_AMP_FRACTION * (0.55 + rng.random() * 0.45);
-      const sign = rng.random() < 0.5 ? -1 : 1;
-      points = quadraticSphereCurve(a, b, amp, sign);
-      if (!polylineHonorsClearance(points, graph, minClearance)) {
-        points = quadraticSphereCurve(a, b, amp * 0.35, sign);
-      }
-      if (!polylineHonorsClearance(points, graph, minClearance)) {
-        points = subdivideGreatCircle(a, b);
-      }
-    } else {
-      points = subdivideGreatCircle(a, b);
-      if (!polylineHonorsClearance(points, graph, minClearance)) {
-        const ua = graph.dualVertices[edge.dualA];
-        const ub = graph.dualVertices[edge.dualB];
-        points = subdivideGreatCircle(ua, ub);
-      }
+    let points = subdivideGreatCircle(jittered[edge.dualA], jittered[edge.dualB]);
+    if (!polylineHonorsClearance(points, graph, minClearance)) {
+      points = subdivideGreatCircle(graph.dualVertices[edge.dualA], graph.dualVertices[edge.dualB]);
     }
     polylines.push({
       cellA: edge.cellA,

@@ -2,17 +2,17 @@
  * Sphere play model, cell tracing, tap-ahead, and preference wiring.
  */
 
-import { PerspectiveCamera, Vector3 } from 'three';
+import { PerspectiveCamera, Triangle, Vector3 } from 'three';
+import { INK, passageStrips, sphereInkGeometry } from '../src/play/sphere-ink.js';
 import { createSphereCamera } from '../src/play/sphere-camera.js';
 import { describe, it, expect } from 'vitest';
-import { generateSphereMaze, restyleSphereMaze } from '../src/maze/sphere-generator.js';
+import { generateSphereMaze, restyleSphereMaze, sphereEdgeKey } from '../src/maze/sphere-generator.js';
 import { createPlayState, applySphereCell, tapSphereCell, traceSpherePoint, clearPath } from '../src/play/session.js';
 import {
   isInSphereRim,
   isNearTraceTip,
   sampleSphereArc,
   shouldDrawPointer,
-  surfacePath,
   unbranchedAdvance,
 } from '../src/play/sphere-controls.js';
 import { playConfigKey } from '../src/play/config.js';
@@ -182,18 +182,66 @@ it('restyles the same board without moving the endpoints or touching passages', 
   expect(restyleSphereMaze(curved, 'jagged').polylines).toEqual(maze.polylines);
 });
 
-it.each([3, 4, 5, 6])('keeps the entire lifted trace outside the globe at frequency %i', frequency => {
-  const {graph} = generateSphereMaze({frequency,seed:11});
-  let min = Infinity;
-  for (const a of graph.nodes) for (const b of a.neighbors) {
-    if (a.id >= b || graph.hasWall(a.id,b)) continue;
-    const points = surfacePath([a, graph.getNode(b)]);
-    for (let i = 1; i < points.length; i++) {
-      const p = points[i - 1], q = points[i];
-      min = Math.min(min, Math.hypot(p.x+q.x, p.y+q.y, p.z+q.z) * 1.008 / 2);
-    }
+// A centerline check alone misses clipping at the sides, joins and caps.
+// Measure the closest point of each indexed face in the actual GPU buffer.
+function checkStroke(strips, style, below) {
+  const geometry = sphereInkGeometry(strips, style);
+  const triangle = new Triangle();
+  const origin = new Vector3();
+  const point = new Vector3();
+  const ids = geometry.index.array;
+  let nearest = Infinity;
+  let facing = Infinity;
+  expect(ids.length).toBeGreaterThan(0);
+  for (let i = 0; i < ids.length; i += 3) {
+    triangle.setFromAttributeAndIndices(geometry.attributes.position, ids[i], ids[i + 1], ids[i + 2]);
+    nearest = Math.min(nearest, triangle.closestPointToPoint(origin, point).length());
+    facing = Math.min(facing, triangle.getNormal(point).dot(triangle.a));
   }
-  expect(min).toBeGreaterThan(1);
+  expect(nearest).toBeGreaterThan(below);
+  expect(facing).toBeGreaterThan(0);
+  geometry.dispose();
+}
+
+describe.each([3, 4, 5, 6])('Sphere surface at frequency %i', frequency => {
+  const maze = generateSphereMaze({ frequency, seed: 11, expedition: true });
+  const curved = restyleSphereMaze(maze, 'curved');
+  const { graph } = maze;
+
+  it('rounds two-wall joins while leaving tips and forks anchored', () => {
+    const byCells = new Map(graph.dualEdges.map(edge => [sphereEdgeKey(edge.cellA, edge.cellB), edge]));
+    const joins = curved.dualVertices.map(() => []);
+    for (const { cellA, cellB, points } of curved.polylines) {
+      const { a, b } = byCells.get(sphereEdgeKey(cellA, cellB));
+      joins[a].push([points[0], points[1]]);
+      joins[b].push([points.at(-1), points.at(-2)]);
+    }
+
+    let gap = 0;
+    let worstTurn = 0;
+    for (const [id, ends] of joins.entries()) {
+      const joint = ends.length === 2 ? curved.dualVertices[id] : maze.dualVertices[id];
+      for (const [p] of ends) gap = Math.max(gap, new Vector3().copy(p).distanceTo(joint));
+      if (ends.length !== 2) continue;
+      const [a, b] = ends.map(([p, q]) => new Vector3().subVectors(q, p));
+      worstTurn = Math.max(worstTurn, Math.PI - a.angleTo(b));
+    }
+    expect(gap).toBeLessThan(1e-10);
+    // Allow for the two straight samples on either side of the tangent.
+    expect(worstTurn).toBeLessThan(15 * Math.PI / 180);
+  });
+
+  it('keeps every stroke outside its underlying layer and facing out', () => {
+    const paths = graph.dualEdges.filter(({ cellA, cellB }) => !graph.hasWall(cellA, cellB))
+      .map(({ cellA, cellB }) => [graph.getNode(cellA), graph.getNode(cellB)]);
+    for (const board of [maze, curved]) {
+      checkStroke(board.polylines.map(line => line.points), INK.wall, 1);
+    }
+    checkStroke(paths, INK.history, 1);
+    checkStroke(paths, INK.trace, INK.history.radius);
+    checkStroke(paths, INK.solved, INK.history.radius);
+    checkStroke(paths.flatMap(pair => passageStrips(pair, true)), INK.hint, INK.trace.radius);
+  });
 });
 
 describe('Sphere camera in screen coordinates', () => {
